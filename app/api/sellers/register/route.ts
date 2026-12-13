@@ -11,8 +11,12 @@ export async function POST(req: NextRequest) {
       password: string;
       businessName: string;
       phone: string;
+      country?: string;
+      city?: string;
+      website?: string;
+      description?: string;
     };
-    const { name, email, password, businessName, phone } = body;
+    const { name, email, password, businessName, phone, country, city, website, description } = body;
     if (!name?.trim() || !email?.trim() || !password?.trim() || !businessName?.trim()) {
       return NextResponse.json(
         { error: "Name, email, password, and business name are required." },
@@ -35,6 +39,11 @@ export async function POST(req: NextRequest) {
       phone: (phone ?? "").trim(),
       status: "pending",
       createdAt: new Date().toISOString(),
+      country: country?.trim() || undefined,
+      city: city?.trim() || undefined,
+      website: website?.trim() || undefined,
+      description: description?.trim() || undefined,
+      isVerified: false,
     };
     await addSeller(seller);
     return NextResponse.json({

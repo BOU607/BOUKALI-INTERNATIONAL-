@@ -12,11 +12,14 @@ export async function PATCH(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
-  const body = (await req.json()) as { status?: string };
-  if (body.status !== "approved" && body.status !== "pending") {
+  const body = (await req.json()) as { status?: string; isVerified?: boolean };
+  if (body.status && body.status !== "approved" && body.status !== "pending") {
     return NextResponse.json({ error: "Invalid status" }, { status: 400 });
   }
-  const updated = await updateSeller(id, { status: body.status as "approved" | "pending" });
+  const updated = await updateSeller(id, {
+    ...(body.status ? { status: body.status as "approved" | "pending" } : {}),
+    ...(typeof body.isVerified === "boolean" ? { isVerified: body.isVerified } : {}),
+  });
   if (!updated) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json(updated);
 }

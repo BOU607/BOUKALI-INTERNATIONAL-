@@ -34,6 +34,7 @@ export default function CheckoutPage() {
     email: "",
     address: "",
   });
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   const { subtotal, buyerFee, total } = useMemo(
     () => computeFees(totalPrice),
@@ -63,6 +64,10 @@ export default function CheckoutPage() {
 
   const handlePayWithCard = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!acceptedTerms) {
+      alert("Please read and accept the Terms & Conditions before placing your order.");
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch("/api/checkout-session", {
@@ -92,6 +97,10 @@ export default function CheckoutPage() {
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!acceptedTerms) {
+      alert("Please read and accept the Terms & Conditions before placing your order.");
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch("/api/orders", {
@@ -234,9 +243,24 @@ export default function CheckoutPage() {
               rows={3}
             />
           </label>
+          <label className="flex items-start gap-2 text-xs text-ink-500">
+            <input
+              type="checkbox"
+              checked={acceptedTerms}
+              onChange={(e) => setAcceptedTerms(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-ink-600 bg-ink-900"
+            />
+            <span>
+              I have read and agree to the{" "}
+              <Link href="/terms" className="underline text-ink-300 hover:text-brand-400">
+                Terms &amp; Conditions
+              </Link>
+              , including the 14-day confirmation rule for releasing payouts to sellers.
+            </span>
+          </label>
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || !acceptedTerms}
             className="btn-primary w-full py-3"
           >
             {submitting ? t("checkout.redirecting") : t("checkout.payWithCard")}
@@ -244,7 +268,7 @@ export default function CheckoutPage() {
           <button
             type="button"
             onClick={handlePlaceOrder}
-            disabled={submitting}
+            disabled={submitting || !acceptedTerms}
             className="btn-secondary w-full py-3 mt-2"
           >
             {submitting ? t("checkout.placingOrder") : t("checkout.orderAndBankTransfer")}

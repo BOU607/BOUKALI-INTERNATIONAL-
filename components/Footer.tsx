@@ -66,6 +66,11 @@ export function Footer() {
                   {isSeller ? "Seller dashboard" : t("footer.sell")}
                 </Link>
               </li>
+              <li>
+                <Link href="/advertise" className="text-ink-400 hover:text-brand-400 text-sm transition-colors">
+                  Advertise with us
+                </Link>
+              </li>
             </ul>
           </div>
           {hasReach && (

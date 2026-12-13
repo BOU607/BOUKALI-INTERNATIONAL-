@@ -20,9 +20,12 @@ export default function AdminSellersPage() {
     const res = await fetch(`/api/admin/sellers/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: "approved" }),
+      body: JSON.stringify({ status: "approved", isVerified: true }),
     });
-    if (res.ok) setSellers((prev) => prev.map((s) => (s.id === id ? { ...s, status: "approved" as const } : s)));
+    if (res.ok)
+      setSellers((prev) =>
+        prev.map((s) => (s.id === id ? { ...s, status: "approved" as const, isVerified: true } : s))
+      );
   };
 
   if (loading) {
@@ -41,7 +44,7 @@ export default function AdminSellersPage() {
         Sellers
       </h2>
       <p className="text-ink-500 text-sm mb-6">
-        Approve sellers to allow them to list products.
+        Review new sellers. Approve and verify only when you have checked their identity / business.
       </p>
       <div className="space-y-4">
         {sellers.length === 0 ? (
@@ -62,7 +65,23 @@ export default function AdminSellersPage() {
                 <p className="font-medium text-stone-200">{s.name}</p>
                 <p className="text-sm text-ink-500">{s.email}</p>
                 <p className="text-sm text-ink-500">{s.businessName}</p>
+                {s.country && (
+                  <p className="text-xs text-ink-500">
+                    {s.country}
+                    {s.city ? ` — ${s.city}` : ""}
+                  </p>
+                )}
+                {s.website && (
+                  <p className="text-xs text-ink-500 break-all">
+                    <a href={s.website} target="_blank" rel="noopener noreferrer" className="underline">
+                      {s.website}
+                    </a>
+                  </p>
+                )}
                 {s.phone && <p className="text-xs text-ink-500">{s.phone}</p>}
+                {s.description && (
+                  <p className="text-xs text-ink-500 mt-1 line-clamp-2">{s.description}</p>
+                )}
                 <span
                   className={`inline-flex mt-2 rounded-full px-3 py-1 text-xs font-medium ${
                     s.status === "approved" ? "bg-green-500/20 text-green-400" : "bg-ink-600 text-ink-400"
@@ -70,6 +89,11 @@ export default function AdminSellersPage() {
                 >
                   {s.status}
                 </span>
+                {s.isVerified && (
+                  <span className="inline-flex mt-1 rounded-full px-3 py-1 text-[11px] font-medium bg-brand-500/15 text-brand-300 border border-brand-500/40">
+                    Verified seller
+                  </span>
+                )}
               </div>
               {s.status === "pending" && (
                 <button

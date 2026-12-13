@@ -9,6 +9,13 @@ export type Seller = {
   /** pending = awaiting admin approval, approved = can list products */
   status: "pending" | "approved";
   createdAt: string;
+  /** Optional extra info to help verify legitimacy */
+  country?: string;
+  city?: string;
+  website?: string;
+  description?: string;
+  /** Marked by admin after manual checks (ID, website, etc.) */
+  isVerified?: boolean;
   /**
    * How the platform should pay this seller.
    * - stripe: automated (requires connectedAccountId)

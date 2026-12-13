@@ -15,6 +15,13 @@ type TrackedOrder = {
   createdAt: string;
 };
 
+const STATUS_STEPS: { id: Exclude<OrderStatus, "refunded" | "disputed">; label: string }[] = [
+  { id: "pending", label: "Order placed" },
+  { id: "paid", label: "Payment received" },
+  { id: "shipped", label: "On the way" },
+  { id: "delivered", label: "Delivered" },
+];
+
 const STATUS_LABELS: Record<OrderStatus, string> = {
   pending: "Pending",
   paid: "Paid",
@@ -89,6 +96,8 @@ export default function TrackOrderPage() {
       </h1>
       <p className="text-ink-500 text-sm mb-8">
         {t("trackOrder.enterDetails")}
+        {" "}
+        We only release the seller&apos;s payout after you confirm that you received your order.
       </p>
 
       <form onSubmit={handleSubmit} className="card p-6 space-y-4 mb-8">
@@ -147,6 +156,39 @@ export default function TrackOrderPage() {
             >
               {STATUS_LABELS[order.status]}
             </span>
+          </div>
+          <div className="mt-4">
+            <p className="text-xs uppercase tracking-wide text-ink-500 mb-2">
+              Order journey
+            </p>
+            <ol className="flex justify-between items-center gap-2 text-xs">
+              {STATUS_STEPS.map((step) => {
+                const isCompleted =
+                  order.status === "refunded" ||
+                  order.status === "disputed"
+                    ? false
+                    : STATUS_STEPS.findIndex((s) => s.id === step.id) <=
+                      STATUS_STEPS.findIndex((s) => s.id === (order.status as Exclude<OrderStatus, "refunded" | "disputed">));
+                const isCurrent = !isCompleted && step.id === order.status;
+                return (
+                  <li key={step.id} className="flex-1 flex flex-col items-center">
+                    <div
+                      className={[
+                        "w-7 h-7 rounded-full flex items-center justify-center border text-[11px] font-medium",
+                        isCompleted
+                          ? "bg-green-500/20 border-green-500/60 text-green-300"
+                          : isCurrent
+                            ? "bg-brand-500/20 border-brand-400 text-brand-300"
+                            : "bg-ink-900 border-ink-700 text-ink-500",
+                      ].join(" ")}
+                    >
+                      {STATUS_STEPS.findIndex((s) => s.id === step.id) + 1}
+                    </div>
+                    <span className="mt-1 text-center text-ink-400">{step.label}</span>
+                  </li>
+                );
+              })}
+            </ol>
           </div>
           <p className="text-ink-500 text-sm">
             {t("trackOrder.placed")}: {new Date(order.createdAt).toLocaleString()}

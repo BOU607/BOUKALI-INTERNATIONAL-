@@ -10,12 +10,24 @@ export default function SellerRegisterPage() {
     password: "",
     businessName: "",
     phone: "",
+    country: "",
+    city: "",
+    website: "",
+    description: "",
   });
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!acceptedTerms) {
+      setMessage({
+        type: "error",
+        text: "Please read and accept the seller terms before registering.",
+      });
+      return;
+    }
     setMessage(null);
     setLoading(true);
     try {
@@ -34,7 +46,17 @@ export default function SellerRegisterPage() {
         type: "success",
         text: data.message || "Registration successful. Your account is pending approval.",
       });
-      setForm({ name: "", email: "", password: "", businessName: "", phone: "" });
+      setForm({
+        name: "",
+        email: "",
+        password: "",
+        businessName: "",
+        phone: "",
+        country: "",
+        city: "",
+        website: "",
+        description: "",
+      });
     } catch {
       setMessage({ type: "error", text: "Registration failed. Please try again." });
     }
@@ -105,6 +127,62 @@ export default function SellerRegisterPage() {
               placeholder="+1234567890"
             />
           </label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="block">
+              <span className="text-sm text-ink-500">Country (optional)</span>
+              <input
+                type="text"
+                value={form.country}
+                onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))}
+                className="input mt-1"
+                placeholder="France, Qatar, Algeria…"
+              />
+            </label>
+            <label className="block">
+              <span className="text-sm text-ink-500">City (optional)</span>
+              <input
+                type="text"
+                value={form.city}
+                onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))}
+                className="input mt-1"
+                placeholder="Paris, Doha…"
+              />
+            </label>
+          </div>
+          <label className="block">
+            <span className="text-sm text-ink-500">Website / Instagram / Facebook (optional)</span>
+            <input
+              type="text"
+              value={form.website}
+              onChange={(e) => setForm((f) => ({ ...f, website: e.target.value }))}
+              className="input mt-1"
+              placeholder="https://… or @username"
+            />
+          </label>
+          <label className="block">
+            <span className="text-sm text-ink-500">What do you sell? (optional)</span>
+            <textarea
+              value={form.description}
+              onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+              className="input mt-1 min-h-[80px]"
+              placeholder="Short description to help us verify your shop."
+            />
+          </label>
+          <label className="flex items-start gap-2 text-xs text-ink-500">
+            <input
+              type="checkbox"
+              checked={acceptedTerms}
+              onChange={(e) => setAcceptedTerms(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-ink-600 bg-ink-900"
+            />
+            <span>
+              I have read and agree to the{" "}
+              <Link href="/terms" className="underline text-ink-300 hover:text-brand-400">
+                Terms &amp; Conditions
+              </Link>
+              , including my responsibility to comply with local law and the 14-day payout rule.
+            </span>
+          </label>
           {message && (
             <div className={`text-sm ${message.type === "success" ? "text-green-400" : "text-red-400"}`}>
               <p>{message.text}</p>
@@ -120,7 +198,7 @@ export default function SellerRegisterPage() {
               )}
             </div>
           )}
-          <button type="submit" disabled={loading} className="btn-primary w-full py-3">
+          <button type="submit" disabled={loading || !acceptedTerms} className="btn-primary w-full py-3">
             {loading ? "Registering…" : "Register"}
           </button>
         </form>

@@ -9,6 +9,7 @@ type SellerSafe = {
   name: string;
   email: string;
   businessName: string;
+  isVerified?: boolean;
   bankName?: string;
   accountHolder?: string;
   iban?: string;
@@ -160,9 +161,16 @@ export default function AdminOrdersPage() {
                       const hasBank = seller && (seller.iban || seller.bankName || seller.accountHolder);
                       return (
                         <div key={sellerId} className="text-sm rounded-lg bg-ink-900/60 p-3 border border-ink-800">
-                          <p className="font-medium text-stone-200">
-                            Pay {name}: ${pay.toFixed(2)}
-                            {seller?.email && <span className="text-ink-500 font-normal ml-1">({seller.email})</span>}
+                          <p className="font-medium text-stone-200 flex flex-wrap items-center gap-2">
+                            <span>
+                              Pay {name}: ${pay.toFixed(2)}
+                              {seller?.email && <span className="text-ink-500 font-normal ml-1">({seller.email})</span>}
+                            </span>
+                            {seller?.isVerified && (
+                              <span className="inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium bg-brand-500/10 text-brand-300 border border-brand-500/40">
+                                Verified seller
+                              </span>
+                            )}
                           </p>
                           {hasBank && seller ? (
                             <div className="mt-1.5 text-xs text-ink-500 font-mono space-y-0.5">
