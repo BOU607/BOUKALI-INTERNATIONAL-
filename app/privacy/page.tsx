@@ -7,22 +7,29 @@ export default function PrivacyPage() {
     <div className="container mx-auto px-4 py-12 max-w-4xl">
       <div className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3">
         <p className="text-sm text-amber-200">
-          <strong>Legal notice:</strong> This page is a professional template pending final legal review.
-          Please replace placeholder fields before publication.
+          <strong>Legal notice:</strong> This page reflects your company formation details. Have a privacy
+          lawyer review it if you process data of customers in the EU/EEA or other regulated regions.
         </p>
       </div>
 
       <h1 className="font-display text-3xl font-bold text-stone-100 mb-6 border-b border-ink-800 pb-3">
-        Privacy Policy (GDPR)
+        Privacy Policy
       </h1>
 
       <section className="mb-8">
         <h2 className="font-display text-xl font-semibold text-stone-200 mb-3">1. Data Controller</h2>
         <p className="text-stone-300 text-sm leading-relaxed">
-          This website is managed by <strong>[OWNER_NAME]</strong>, based in France.
+          This website is managed by <strong>miahamarket LLC</strong>, a Wyoming limited liability company
+          (State Entity ID: 2026-002156441), with principal address at 30 N Gould St Ste R, Sheridan, WY
+          82801, United States.
         </p>
         <p className="text-stone-300 text-sm leading-relaxed">
-          Contact for privacy requests: <strong>[CONTACT_EMAIL]</strong>
+          Contact for privacy requests:{" "}
+          <strong>
+            <a href="mailto:contact@miahamarket.com" className="text-brand-400 hover:underline">
+              contact@miahamarket.com
+            </a>
+          </strong>
         </p>
       </section>
 
@@ -84,14 +91,16 @@ export default function PrivacyPage() {
       <section className="mb-8">
         <h2 className="font-display text-xl font-semibold text-stone-200 mb-3">7. Your Rights</h2>
         <p className="text-stone-300 text-sm leading-relaxed">
-          Under GDPR, you may request access, correction, deletion, restriction, portability, or objection to processing.
-          You may also lodge a complaint with the CNIL in France.
+          Depending on where you live, you may have rights to request access, correction, deletion,
+          restriction, portability, or objection to processing. If you are in the EU/EEA, GDPR rights
+          may apply and you may lodge a complaint with your local supervisory authority. Contact us at
+          the email above to exercise your rights.
         </p>
       </section>
 
       <section className="mb-8 border-t border-ink-800 pt-4">
         <p className="text-ink-500 text-sm">
-          Last updated: March 2026. Governed by the laws of France.
+          Last updated: December 14, 2026. Operated by miahamarket LLC (Wyoming, USA).
         </p>
       </section>
 
