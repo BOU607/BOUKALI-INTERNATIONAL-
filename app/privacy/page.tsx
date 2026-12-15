@@ -26,8 +26,8 @@ export default function PrivacyPage() {
         <p className="text-stone-300 text-sm leading-relaxed">
           Contact for privacy requests:{" "}
           <strong>
-            <a href="mailto:contact@miahamarket.com" className="text-brand-400 hover:underline">
-              contact@miahamarket.com
+            <a href="mailto:legal@miahamarket.com" className="text-brand-400 hover:underline">
+              legal@miahamarket.com
             </a>
           </strong>
         </p>

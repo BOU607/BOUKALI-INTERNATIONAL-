@@ -3,10 +3,17 @@
  * Phone/WhatsApp: use international format (e.g. +1234567890, no spaces for WhatsApp link).
  */
 export const contact = {
+  /** General public inquiries (footer / Contact page) */
   email: process.env.NEXT_PUBLIC_CONTACT_EMAIL || "contact@miahamarket.com",
+  /** Buyer/seller help, order issues */
+  supportEmail: process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "support@miahamarket.com",
+  /** Privacy / legal / Terms requests */
+  legalEmail: process.env.NEXT_PUBLIC_LEGAL_EMAIL || "legal@miahamarket.com",
+  /** Invoices, fees, payout questions */
+  billingEmail: process.env.NEXT_PUBLIC_BILLING_EMAIL || "billing@miahamarket.com",
   phone: process.env.NEXT_PUBLIC_CONTACT_PHONE || "",
   whatsapp: process.env.NEXT_PUBLIC_CONTACT_WHATSAPP || process.env.NEXT_PUBLIC_CONTACT_PHONE || "",
-  address: process.env.NEXT_PUBLIC_CONTACT_ADDRESS || "",
+  address: process.env.NEXT_PUBLIC_CONTACT_ADDRESS || "30 N Gould St Ste R, Sheridan, WY 82801, United States",
   googleMapLink: process.env.NEXT_PUBLIC_GOOGLE_MAP_LINK || "",
   googleMapEmbedSrc: process.env.NEXT_PUBLIC_GOOGLE_MAP_EMBED_SRC || "",
 };

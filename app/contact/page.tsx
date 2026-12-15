@@ -27,6 +27,36 @@ export default function ContactPage() {
           </a>
         </div>
 
+        <div>
+          <p className="text-ink-500 text-sm mb-1">Support (orders &amp; help)</p>
+          <a
+            href={`mailto:${contact.supportEmail}`}
+            className="text-brand-400 font-medium hover:underline break-all"
+          >
+            {contact.supportEmail}
+          </a>
+        </div>
+
+        <div>
+          <p className="text-ink-500 text-sm mb-1">Billing &amp; payouts</p>
+          <a
+            href={`mailto:${contact.billingEmail}`}
+            className="text-brand-400 font-medium hover:underline break-all"
+          >
+            {contact.billingEmail}
+          </a>
+        </div>
+
+        <div>
+          <p className="text-ink-500 text-sm mb-1">Legal &amp; privacy</p>
+          <a
+            href={`mailto:${contact.legalEmail}`}
+            className="text-brand-400 font-medium hover:underline break-all"
+          >
+            {contact.legalEmail}
+          </a>
+        </div>
+
         {contact.phone && (
           <div>
             <p className="text-ink-500 text-sm mb-1">{t("contact.phoneLabel")}</p>

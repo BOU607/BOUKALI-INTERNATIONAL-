@@ -135,6 +135,38 @@ export default function TermsPage() {
         </p>
       </section>
 
+      <section className="mb-8">
+        <h2 className="font-display text-xl font-semibold text-stone-200 mb-3">
+          8. Contact
+        </h2>
+        <ul className="space-y-1 text-stone-300 text-sm leading-relaxed list-disc list-inside">
+          <li>
+            General:{" "}
+            <a href="mailto:contact@miahamarket.com" className="text-brand-400 hover:underline">
+              contact@miahamarket.com
+            </a>
+          </li>
+          <li>
+            Support:{" "}
+            <a href="mailto:support@miahamarket.com" className="text-brand-400 hover:underline">
+              support@miahamarket.com
+            </a>
+          </li>
+          <li>
+            Billing:{" "}
+            <a href="mailto:billing@miahamarket.com" className="text-brand-400 hover:underline">
+              billing@miahamarket.com
+            </a>
+          </li>
+          <li>
+            Legal / privacy:{" "}
+            <a href="mailto:legal@miahamarket.com" className="text-brand-400 hover:underline">
+              legal@miahamarket.com
+            </a>
+          </li>
+        </ul>
+      </section>
+
       <section className="mb-8 border-t border-ink-800 pt-4">
         <p className="text-ink-500 text-sm leading-relaxed">
           These terms are governed by the laws of the State of Wyoming and the applicable laws of the
@@ -143,7 +175,7 @@ export default function TermsPage() {
           terms.
         </p>
         <p className="text-ink-500 text-sm mt-2">
-          Last updated: December 14, 2026.
+          Last updated: December 15, 2026.
         </p>
       </section>
 
