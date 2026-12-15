@@ -11,6 +11,8 @@ export const contact = {
   legalEmail: process.env.NEXT_PUBLIC_LEGAL_EMAIL || "legal@miahamarket.com",
   /** Invoices, fees, payout questions */
   billingEmail: process.env.NEXT_PUBLIC_BILLING_EMAIL || "billing@miahamarket.com",
+  /** Advertising / sponsored placements */
+  advertisingEmail: process.env.NEXT_PUBLIC_ADVERTISING_EMAIL || "advertising@miahamarket.com",
   phone: process.env.NEXT_PUBLIC_CONTACT_PHONE || "",
   whatsapp: process.env.NEXT_PUBLIC_CONTACT_WHATSAPP || process.env.NEXT_PUBLIC_CONTACT_PHONE || "",
   address: process.env.NEXT_PUBLIC_CONTACT_ADDRESS || "30 N Gould St Ste R, Sheridan, WY 82801, United States",

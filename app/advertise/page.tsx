@@ -2,7 +2,7 @@ import Link from "next/link";
 import { contact } from "@/lib/contact";
 
 export default function AdvertisePage() {
-  const email = contact.email || "info@example.com";
+  const email = contact.advertisingEmail || "advertising@miahamarket.com";
   return (
     <div className="container mx-auto px-4 py-12 max-w-3xl">
       <h1 className="font-display text-3xl font-bold text-stone-100 mb-3">

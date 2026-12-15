@@ -57,6 +57,16 @@ export default function ContactPage() {
           </a>
         </div>
 
+        <div>
+          <p className="text-ink-500 text-sm mb-1">Advertising</p>
+          <a
+            href={`mailto:${contact.advertisingEmail}`}
+            className="text-brand-400 font-medium hover:underline break-all"
+          >
+            {contact.advertisingEmail}
+          </a>
+        </div>
+
         {contact.phone && (
           <div>
             <p className="text-ink-500 text-sm mb-1">{t("contact.phoneLabel")}</p>
