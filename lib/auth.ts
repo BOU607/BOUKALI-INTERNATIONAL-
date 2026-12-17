@@ -3,6 +3,7 @@ import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { encode, type JWT } from "next-auth/jwt";
 import { compare } from "bcryptjs";
+import { verifyAdminPassword } from "./admin-password";
 import { readAdminCredentialVersion } from "./admin-credential";
 import { getSellerByEmail, getSellerById } from "./sellers-persist";
 import { authorizeToken } from "./session-access";
@@ -22,14 +23,12 @@ export const authOptions: NextAuthOptions = {
       },
       async authorize(credentials) {
         const email = process.env.ADMIN_EMAIL?.trim();
-        const password = process.env.ADMIN_PASSWORD?.trim();
-        if (!email || !password) return null;
+        if (!email) return null;
         const inputEmail = credentials?.email?.trim().toLowerCase() ?? "";
-        const inputPassword = (credentials?.password ?? "").trim();
-        if (inputEmail === email.trim().toLowerCase() && inputPassword === password) {
-          return { id: "1", email, name: "Admin", role: "admin" as const };
-        }
-        return null;
+        if (inputEmail !== email.toLowerCase()) return null;
+        const accepted = await verifyAdminPassword(credentials?.password, process.env);
+        if (!accepted) return null;
+        return { id: "1", email, name: "Admin", role: "admin" as const };
       },
     }),
     CredentialsProvider({
