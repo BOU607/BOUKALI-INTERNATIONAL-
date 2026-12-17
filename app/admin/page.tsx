@@ -25,25 +25,41 @@ export default function AdminDashboardPage() {
   const [recentOrders, setRecentOrders] = useState<Order[]>([]);
 
   useEffect(() => {
-    Promise.all([
-      fetch("/api/products").then((r) => r.json()),
-      fetch("/api/orders").then((r) => r.json()),
-      fetch("/api/visits").then((r) => r.json()),
-      fetch("/api/admin/sellers").then((r) => r.json()),
-    ]).then(([products, orders, visitsData, sellers]) => {
-      const ordersList = Array.isArray(orders) ? orders : [];
-      const sales = ordersList.reduce((s: number, o: { total?: number }) => s + (o.total ?? 0), 0);
-      const sellersList = Array.isArray(sellers) ? sellers : [];
-      setStats({
-        products: products.length,
-        orders: ordersList.length,
-        sales,
-        sellers: sellersList.length,
+    const controller = new AbortController();
+    let active = true;
+    const read = async (url: string) => {
+      const response = await fetch(url, { signal: controller.signal, cache: "no-store" });
+      if (!response.ok) return null;
+      return response.json().catch(() => null);
+    };
+    Promise.all([read("/api/products"), read("/api/orders"), read("/api/visits"), read("/api/admin/sellers")])
+      .then(([products, orders, visitsData, sellers]) => {
+        if (!active) return;
+        const productList = Array.isArray(products) ? products : [];
+        const ordersList = Array.isArray(orders) ? orders : [];
+        const sellersList = Array.isArray(sellers) ? sellers : [];
+        const sales = ordersList.reduce((sum: number, order: { total?: number }) => sum + (order.total ?? 0), 0);
+        setStats({
+          products: productList.length,
+          orders: ordersList.length,
+          sales,
+          sellers: sellersList.length,
+        });
+        setRecentOrders(ordersList.slice(0, 5));
+        const visits = Array.isArray(visitsData) ? visitsData : (visitsData?.visits ?? []);
+        setRecentVisits(Array.isArray(visits) ? visits.slice(0, 5) : []);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (!active) return;
+        setStats({ products: 0, orders: 0, sales: 0, sellers: 0 });
+        setRecentOrders([]);
+        setRecentVisits([]);
       });
-      setRecentOrders(ordersList.slice(0, 5));
-      const visits = Array.isArray(visitsData) ? visitsData : (visitsData.visits ?? []);
-      setRecentVisits(visits.slice(0, 5));
-    });
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, []);
 
   return (

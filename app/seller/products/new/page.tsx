@@ -36,6 +36,7 @@ export default function SellerNewProductPage() {
           image: form.image,
           category: form.category,
           stock: Number(form.stock) || 0,
+          ...(form.fulfillment === "digital" ? { fulfillment: "digital" } : {}),
         }),
       });
       const data = await res.json();
@@ -126,6 +127,17 @@ export default function SellerNewProductPage() {
             onChange={(e) => setForm((f) => ({ ...f, stock: parseInt(e.target.value, 10) || 0 }))}
             className="input mt-1 w-32"
           />
+        </label>
+        <label className="flex items-start gap-2 text-sm text-ink-500">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={form.fulfillment === "digital"}
+            onChange={(e) =>
+              setForm((f) => ({ ...f, fulfillment: e.target.checked ? "digital" : "physical" }))
+            }
+          />
+          <span>Digital service. Buyers still enter an address at checkout, but it is not shown on your order.</span>
         </label>
         {error && <p className="text-sm text-red-400">{error}</p>}
         <div className="flex gap-3 pt-4">

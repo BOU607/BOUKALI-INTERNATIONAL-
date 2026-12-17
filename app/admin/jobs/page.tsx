@@ -17,14 +17,30 @@ export default function AdminJobsPage() {
     description: "",
   });
 
-  const load = () => {
-    fetch("/api/jobs")
-      .then((r) => r.json())
-      .then(setJobs)
-      .finally(() => setLoading(false));
+  const load = (signal?: AbortSignal) => {
+    fetch("/api/jobs", { signal, cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return [] as Job[];
+        const data = await response.json().catch(() => null);
+        return Array.isArray(data) ? (data as Job[]) : [];
+      })
+      .then((jobs) => {
+        if (!signal?.aborted) setJobs(jobs);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (!signal?.aborted) setJobs([]);
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false);
+      });
   };
 
-  useEffect(() => load(), []);
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -31,7 +31,6 @@ export type Category = (typeof CATEGORIES)[number];
 /** Background image URL per category for Shop by category cards (Unsplash placeholders; replace with your own) */
 export const CATEGORY_BACKGROUND_IMAGES: Partial<Record<Category, string>> = {
   "Accommodation (Apartments, Studios, Hotels)": "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=400",
-  "Homemade Sweets & Cakes": "https://images.unsplash.com/photo-1558302391-9b381f7a7256?w=400",
   Agriculture: "https://images.unsplash.com/photo-1500382017468-9049fed747ef?w=400",
   Seeds: "https://images.unsplash.com/photo-1416879595882-3373a0480b5b?w=400",
   "Men clothes": "https://images.unsplash.com/photo-1617137968427-85924c800a22?w=400",
@@ -50,7 +49,6 @@ export const CATEGORY_BACKGROUND_IMAGES: Partial<Record<Category, string>> = {
   "Medicinal plants": "https://images.unsplash.com/photo-1597848212624-a19eb35e2651?w=400",
   "Kids clothes and shoes": "https://images.unsplash.com/photo-1519238263530-99bdd11df2ea?w=400",
   "New Fashion in the market": "https://images.unsplash.com/photo-1445205170230-053b83016050?w=400",
-  "Electrical tools and equipment": "https://images.unsplash.com/photo-1589939705384-5185137a739f?w=400",
   "Construction materials and tools": "https://images.unsplash.com/photo-1504307651254-35680f356dfd?w=400",
   "Paints and tools": "https://images.unsplash.com/photo-1562259949-e8e7689d7828?w=400",
   "Cows, sheep and horses": "https://images.unsplash.com/photo-1500595046743-cd271d694d30?w=400",

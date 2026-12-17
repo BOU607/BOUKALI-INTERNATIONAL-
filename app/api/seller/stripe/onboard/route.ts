@@ -3,10 +3,7 @@ import Stripe from "stripe";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getSellerById, updateSeller } from "@/lib/sellers-persist";
-
-const stripe = process.env.STRIPE_SECRET_KEY
-  ? new Stripe(process.env.STRIPE_SECRET_KEY)
-  : null;
+import { getStripe, stripeUnavailableMessage } from "@/lib/stripe-server";
 
 function getBaseUrl(req: NextRequest): string {
   const host = req.headers.get("host") || "";
@@ -18,11 +15,11 @@ function getBaseUrl(req: NextRequest): string {
 
 /** Create or resume Stripe Connect onboarding link for seller. */
 export async function POST(req: NextRequest) {
-  if (!stripe) {
-    return NextResponse.json(
-      { error: "Stripe not configured. Set STRIPE_SECRET_KEY." },
-      { status: 503 }
-    );
+  let stripe: Stripe;
+  try {
+    stripe = getStripe();
+  } catch (error) {
+    return NextResponse.json({ error: stripeUnavailableMessage(error) }, { status: 503 });
   }
   const session = await getServerSession(authOptions);
   if (!session?.user?.id || session.user.role !== "seller") {
@@ -32,7 +29,7 @@ export async function POST(req: NextRequest) {
   const seller = await getSellerById(session.user.id);
   if (!seller) return NextResponse.json({ error: "Seller not found" }, { status: 404 });
 
-  const country = (process.env.STRIPE_CONNECT_COUNTRY || "FR").toUpperCase();
+  const country = (process.env.STRIPE_CONNECT_COUNTRY || "US").toUpperCase();
   let accountId = seller.connectedAccountId;
   if (!accountId) {
     const account = await stripe.accounts.create({
@@ -40,6 +37,10 @@ export async function POST(req: NextRequest) {
       country,
       email: seller.email,
       business_type: "individual",
+      capabilities: {
+        card_payments: { requested: true },
+        transfers: { requested: true },
+      },
       metadata: { sellerId: seller.id },
     });
     accountId = account.id;

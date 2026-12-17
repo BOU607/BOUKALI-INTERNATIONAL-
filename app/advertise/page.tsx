@@ -47,7 +47,7 @@ export default function AdvertisePage() {
       <section className="card p-6 mb-6 space-y-3">
         <h2 className="font-medium text-stone-200 text-lg">Payment and conditions</h2>
         <ul className="list-disc list-inside text-sm text-ink-400 space-y-1">
-          <li>All advertising is paid <strong className="text-stone-200">in advance</strong> by card or bank transfer.</li>
+          <li>All advertising is paid <strong className="text-stone-200">in advance</strong> by card.</li>
           <li>
             Once a campaign has started, fees are{" "}
             <strong className="text-stone-200">non‑refundable</strong>, except if we cancel for technical reasons.

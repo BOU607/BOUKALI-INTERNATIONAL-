@@ -2,7 +2,7 @@ import type { Product, Order, Job, Service, Visit, Seller } from "./types";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
 import { join } from "path";
 
-const DATA_DIR = join(process.cwd(), "data");
+const DATA_DIR = process.env.MIAHA_DATA_DIR?.trim() || join(process.cwd(), "data");
 const PRODUCTS_FILE = join(DATA_DIR, "products.json");
 const ORDERS_FILE = join(DATA_DIR, "orders.json");
 const JOBS_FILE = join(DATA_DIR, "jobs.json");

@@ -33,6 +33,7 @@ export async function POST(req: NextRequest) {
     category: validCategory,
     stock: Math.max(0, Math.floor(Number(stock) || 0)),
     createdAt: new Date().toISOString(),
+    ...(body.fulfillment === "digital" ? { fulfillment: "digital" as const } : {}),
   };
   await addProduct(product);
   return NextResponse.json(product);

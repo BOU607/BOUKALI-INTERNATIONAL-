@@ -16,10 +16,24 @@ export default function SellerEditProductPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    fetch(`/api/products/${id}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then(setProduct)
-      .finally(() => setLoading(false));
+    const controller = new AbortController();
+    let active = true;
+    fetch(`/api/products/${id}`, { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => (response.ok ? response.json().catch(() => null) : null))
+      .then((product) => {
+        if (active) setProduct(product);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (active) setProduct(null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [id]);
 
   const handleSubmit = async (e: React.FormEvent) => {

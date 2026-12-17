@@ -10,10 +10,8 @@ import {
 import { getLocationFromRequest } from "@/lib/geo";
 import { BUYER_FEE_PERCENT, computeFees } from "@/lib/fees";
 import { notifySellersOfOrder } from "@/lib/notify-seller";
-
-const stripe = process.env.STRIPE_SECRET_KEY
-  ? new Stripe(process.env.STRIPE_SECRET_KEY)
-  : null;
+import { getSellerById } from "@/lib/sellers-persist";
+import { getStripe, sellerTransferBlockReason, stripeUnavailableMessage } from "@/lib/stripe-server";
 
 function getBaseUrl(req: NextRequest): string {
   const host = req.headers.get("host") || "";
@@ -29,11 +27,11 @@ function getBaseUrl(req: NextRequest): string {
 }
 
 export async function POST(req: NextRequest) {
-  if (!stripe) {
-    return NextResponse.json(
-      { error: "Payments not configured. Set STRIPE_SECRET_KEY." },
-      { status: 503 }
-    );
+  let stripe: Stripe;
+  try {
+    stripe = getStripe();
+  } catch (error) {
+    return NextResponse.json({ error: stripeUnavailableMessage(error) }, { status: 503 });
   }
 
   let body: unknown;
@@ -72,6 +70,29 @@ export async function POST(req: NextRequest) {
       { error: "Total does not match subtotal + buyer fee" },
       { status: 400 }
     );
+  }
+
+  const sellerIds = Array.from(
+    new Set(items.map((item) => item.sellerId).filter((id): id is string => Boolean(id)))
+  );
+  if (sellerIds.length === 0) {
+    return NextResponse.json(
+      { error: "Each product must belong to a seller before checkout." },
+      { status: 400 }
+    );
+  }
+  for (const sellerId of sellerIds) {
+    const seller = await getSellerById(sellerId);
+    if (!seller?.connectedAccountId) {
+      return NextResponse.json(
+        { error: "A seller on this order must connect Stripe and finish identity verification." },
+        { status: 409 }
+      );
+    }
+    const block = await sellerTransferBlockReason(stripe, seller.connectedAccountId);
+    if (block) {
+      return NextResponse.json({ error: block }, { status: 409 });
+    }
   }
 
   const orderId = `ord-${Date.now()}`;
@@ -124,14 +145,16 @@ export async function POST(req: NextRequest) {
     });
   }
   const session = await stripe.checkout.sessions.create({
-    payment_method_types: ["card"],
     line_items: lineItems,
     mode: "payment",
     success_url: `${baseUrl}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${baseUrl}/checkout`,
     metadata: { orderId },
     customer_email: customer.email,
-    payment_intent_data: { transfer_group: transferGroup },
+    payment_intent_data: {
+      transfer_group: transferGroup,
+      metadata: { orderId },
+    },
   });
 
   return NextResponse.json({ url: session.url, orderId });

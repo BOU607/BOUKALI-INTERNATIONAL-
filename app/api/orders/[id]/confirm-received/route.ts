@@ -5,10 +5,7 @@ import { getSellerById } from "@/lib/sellers-persist";
 import { computeSellerTransferAmountsMinor, toMinor } from "@/lib/fees-minor";
 import { prisma } from "@/lib/prisma";
 import { notifySellerPayoutReleased } from "@/lib/notify-seller";
-
-const stripe = process.env.STRIPE_SECRET_KEY
-  ? new Stripe(process.env.STRIPE_SECRET_KEY)
-  : null;
+import { getStripe, sellerTransferBlockReason, stripeUnavailableMessage } from "@/lib/stripe-server";
 
 const DEFAULT_CURRENCY = "aud";
 
@@ -39,8 +36,11 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  if (!stripe) {
-    return NextResponse.json({ error: "Payments not configured" }, { status: 503 });
+  let stripe: Stripe;
+  try {
+    stripe = getStripe();
+  } catch (error) {
+    return NextResponse.json({ error: stripeUnavailableMessage(error) }, { status: 503 });
   }
 
   const { id } = await params;
@@ -103,6 +103,11 @@ export async function POST(
     }
 
     if (amountCents <= 0) continue;
+
+    const block = await sellerTransferBlockReason(stripe, seller.connectedAccountId);
+    if (block) {
+      return NextResponse.json({ error: block }, { status: 409 });
+    }
 
     const transfer = await stripe.transfers.create({
       amount: amountCents,

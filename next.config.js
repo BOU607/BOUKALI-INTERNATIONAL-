@@ -1,6 +1,28 @@
 /** @type {import('next').NextConfig} */
+const ALLOWED_DIST_DIRS = new Set([".next", ".next-integration", ".next-auth-monitor", ".next-release"]);
+
+/**
+ * Production verification uses `.next`.
+ * The seller integration test sets MIAHA_DIST_DIR=.next-integration.
+ * The authentication monitor uses MIAHA_DIST_DIR=.next-auth-monitor.
+ * A release verification build uses MIAHA_DIST_DIR=.next-release.
+ * Neither development server can replace the production files.
+ */
+function distDir() {
+  const requested = (process.env.MIAHA_DIST_DIR || "").trim();
+  if (!requested) return ".next";
+  if (!ALLOWED_DIST_DIRS.has(requested)) {
+    throw new Error("MIAHA_DIST_DIR must be .next, .next-integration, .next-auth-monitor, or .next-release");
+  }
+  return requested;
+}
+
 const nextConfig = {
+  distDir: distDir(),
   poweredByHeader: false,
+  experimental: {
+    instrumentationHook: true,
+  },
   async headers() {
     return [
       {
@@ -10,20 +32,6 @@ const nextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
-          {
-            key: "Content-Security-Policy",
-            value: [
-              "default-src 'self'",
-              "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
-              "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-              "font-src 'self' https://fonts.gstatic.com",
-              "img-src 'self' data: https: blob:",
-              "connect-src 'self' https://api.stripe.com https://*.stripe.com",
-              "frame-src https://js.stripe.com https://hooks.stripe.com",
-              "base-uri 'self'",
-              "form-action 'self'",
-            ].join("; "),
-          },
         ],
       },
     ];

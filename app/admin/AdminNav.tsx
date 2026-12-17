@@ -24,6 +24,7 @@ export function AdminNav() {
         <Link
           key={href}
           href={href}
+          prefetch={false}
           className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
             pathname === href
               ? "bg-ink-800 text-stone-100"

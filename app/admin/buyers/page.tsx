@@ -21,14 +21,25 @@ export default function AdminBuyersPage() {
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const load = () => {
-    fetch("/api/buyers")
-      .then((r) => r.json())
+    const controller = new AbortController();
+    fetch("/api/buyers", { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return [] as Buyer[];
+        const data = await response.json().catch(() => null);
+        return Array.isArray(data) ? (data as Buyer[]) : [];
+      })
       .then(setBuyers)
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setBuyers([]);
+      })
       .finally(() => setLoading(false));
+    return controller;
   };
 
   useEffect(() => {
-    load();
+    const controller = load();
+    return () => controller.abort();
   }, []);
 
   const openEdit = (b: Buyer) => {

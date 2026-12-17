@@ -21,9 +21,11 @@ export type RedisLike = {
   lpush(key: string, value: unknown): Promise<number>;
   ltrim(key: string, start: number, stop: number): Promise<unknown>;
   lrange(key: string, start: number, stop: number): Promise<unknown[]>;
+  eval(script: string, keys: string[], args: string[]): Promise<unknown>;
 };
 
 let tcpSingleton: import("ioredis").default | null = null;
+let atomicClient: RedisLike | null = null;
 
 export function hasTcpRedisUrl(): boolean {
   const u = (process.env.KV_REDIS_URL || process.env.REDIS_URL || "").trim();
@@ -87,5 +89,53 @@ export async function getRedisClient(): Promise<RedisLike | null> {
         }
       });
     },
+    async eval(script: string, keys: string[], args: string[]) {
+      return r.eval(script, keys.length, ...keys, ...args);
+    },
   };
+}
+
+/**
+ * Redis client for the session registry.
+ * REST calls are not cached and are not auto-pipelined, so each script is one atomic request.
+ * Returns null when Redis is not configured. Throws when it is configured but cannot be opened.
+ */
+export async function getAtomicRedis(): Promise<RedisLike | null> {
+  if (!hasAnyRedisConfig()) return null;
+  if (atomicClient) return atomicClient;
+  const rest = getKvCreds();
+  if (rest) {
+    const { createClient } = await import("@vercel/kv");
+    const client = createClient({
+      url: rest.url,
+      token: rest.token,
+      cache: "no-store",
+      enableAutoPipelining: false,
+    });
+    atomicClient = {
+      async get() {
+        throw new Error("SessionStoreUnavailable");
+      },
+      async set() {
+        throw new Error("SessionStoreUnavailable");
+      },
+      async lpush() {
+        throw new Error("SessionStoreUnavailable");
+      },
+      async ltrim() {
+        throw new Error("SessionStoreUnavailable");
+      },
+      async lrange() {
+        throw new Error("SessionStoreUnavailable");
+      },
+      eval(script, keys, args) {
+        return client.eval(script, keys, args);
+      },
+    };
+    return atomicClient;
+  }
+  const client = await getRedisClient();
+  if (!client) throw new Error("SessionStoreUnavailable");
+  atomicClient = client;
+  return atomicClient;
 }

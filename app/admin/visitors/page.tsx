@@ -26,23 +26,37 @@ export default function AdminVisitorsPage() {
   const [testResult, setTestResult] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
 
-  const loadVisits = () => {
-    return fetch("/api/visits")
-      .then((r) => r.json())
+  const loadVisits = (signal?: AbortSignal) => {
+    return fetch("/api/visits", { signal, cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return null;
+        return response.json().catch(() => null);
+      })
       .then((data) => {
+        if (signal?.aborted) return;
         if (Array.isArray(data)) {
           setVisits(data);
           setKvConfigured(null);
-        } else {
+        } else if (data) {
           setVisits(data.visits ?? []);
           setKvConfigured(data.kvConfigured ?? null);
+        } else {
+          setVisits([]);
+          setKvConfigured(null);
         }
       })
-      .catch(() => setVisits([]));
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (!signal?.aborted) setVisits([]);
+      });
   };
 
   useEffect(() => {
-    loadVisits().finally(() => setLoading(false));
+    const controller = new AbortController();
+    loadVisits(controller.signal).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
   }, []);
 
   const runTestVisit = () => {

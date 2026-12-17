@@ -4,10 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { sanitizeOrderItems, sanitizeString, validateOrderPayload } from "@/lib/security";
 import { computeFeesMinor, fromMinor, toMinor } from "@/lib/fees-minor";
 import { chooseGatewayByCountry } from "@/lib/gateway-router";
-
-const stripe = process.env.STRIPE_SECRET_KEY
-  ? new Stripe(process.env.STRIPE_SECRET_KEY)
-  : null;
+import { getStripe, stripeUnavailableMessage } from "@/lib/stripe-server";
 
 function getBaseUrl(req: NextRequest): string {
   const host = req.headers.get("host") || "";
@@ -64,7 +61,12 @@ export async function POST(req: NextRequest) {
       { status: 501 }
     );
   }
-  if (!stripe) return NextResponse.json({ error: "Stripe not configured" }, { status: 503 });
+  let stripe: Stripe;
+  try {
+    stripe = getStripe();
+  } catch (error) {
+    return NextResponse.json({ error: stripeUnavailableMessage(error) }, { status: 503 });
+  }
 
   const existing = await prisma.transaction.findUnique({ where: { idempotencyKey } });
   if (existing) {
@@ -100,7 +102,6 @@ export async function POST(req: NextRequest) {
 
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
-    payment_method_types: ["card"],
     line_items: [
       ...items.map((i) => ({
         price_data: {
@@ -125,7 +126,10 @@ export async function POST(req: NextRequest) {
     cancel_url: `${baseUrl}/checkout`,
     metadata: { orderId },
     customer_email: String(payload.customer.email).trim().toLowerCase(),
-    payment_intent_data: { transfer_group: transferGroup },
+    payment_intent_data: {
+      transfer_group: transferGroup,
+      metadata: { orderId },
+    },
   });
 
   await prisma.marketplaceOrder.create({

@@ -9,11 +9,28 @@ export default function AdminSellersPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch("/api/admin/sellers")
-      .then((r) => r.json())
-      .then(setSellers)
-      .catch(() => setSellers([]))
-      .finally(() => setLoading(false));
+    const controller = new AbortController();
+    let active = true;
+    fetch("/api/admin/sellers", { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return [] as Seller[];
+        const data = await response.json().catch(() => null);
+        return Array.isArray(data) ? (data as Seller[]) : [];
+      })
+      .then((sellers) => {
+        if (active) setSellers(sellers);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (active) setSellers([]);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, []);
 
   const approve = async (id: string) => {

@@ -57,6 +57,7 @@ export default function ProductPage() {
       price: product.price,
       image: product.image,
       sellerId: product.sellerId,
+      fulfillment: product.fulfillment,
     });
     router.push("/cart");
   };

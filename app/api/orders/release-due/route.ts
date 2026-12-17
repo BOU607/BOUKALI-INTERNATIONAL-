@@ -5,10 +5,7 @@ import { getSellerById } from "@/lib/sellers-persist";
 import { computeSellerTransferAmountsMinor, toMinor } from "@/lib/fees-minor";
 import { prisma } from "@/lib/prisma";
 import { notifySellerPayoutReleased } from "@/lib/notify-seller";
-
-const stripe = process.env.STRIPE_SECRET_KEY
-  ? new Stripe(process.env.STRIPE_SECRET_KEY)
-  : null;
+import { getStripe, sellerTransferBlockReason, stripeUnavailableMessage } from "@/lib/stripe-server";
 
 const DEFAULT_CURRENCY = "aud";
 
@@ -31,7 +28,12 @@ type TransferRecord = {
 
 export async function POST(req: NextRequest) {
   if (!isAuthorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!stripe) return NextResponse.json({ error: "Payments not configured" }, { status: 503 });
+  let stripe: Stripe;
+  try {
+    stripe = getStripe();
+  } catch (error) {
+    return NextResponse.json({ error: stripeUnavailableMessage(error) }, { status: 503 });
+  }
 
   const releaseDays = Number(process.env.PAYOUT_AUTO_RELEASE_DAYS || "14");
   const cutoff = new Date(Date.now() - releaseDays * 24 * 60 * 60 * 1000);
@@ -100,6 +102,9 @@ export async function POST(req: NextRequest) {
           });
           continue;
         }
+
+        const block = await sellerTransferBlockReason(stripe, seller.connectedAccountId);
+        if (block) throw new Error(block);
 
         const transfer = await stripe.transfers.create({
           amount: amountCents,

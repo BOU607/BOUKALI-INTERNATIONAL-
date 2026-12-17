@@ -8,10 +8,6 @@ type SellerSafe = {
   name: string;
   email: string;
   businessName: string;
-  bankName?: string;
-  accountHolder?: string;
-  iban?: string;
-  swift?: string;
   connectedAccountId?: string;
 };
 
@@ -23,23 +19,37 @@ export default function AdminPayoutRunsPage() {
   const [markingId, setMarkingId] = useState<string | null>(null);
   const [markMessage, setMarkMessage] = useState<string>("");
 
-  const load = () => {
+  const load = (signal?: AbortSignal) => {
     setLoading(true);
-    Promise.all([
-      fetch("/api/admin/payout-release-runs").then((r) => r.json()),
-      fetch("/api/admin/manual-payouts").then((r) => r.json()),
-      fetch("/api/admin/sellers").then((r) => r.json()),
-    ])
+    const read = async (url: string) => {
+      const response = await fetch(url, { signal, cache: "no-store" });
+      if (!response.ok) return [];
+      const data = await response.json().catch(() => null);
+      return Array.isArray(data) ? data : [];
+    };
+    Promise.all([read("/api/admin/payout-release-runs"), read("/api/admin/manual-payouts"), read("/api/admin/sellers")])
       .then(([runsData, manualData, sellersData]) => {
+        if (signal?.aborted) return;
         setRuns(Array.isArray(runsData) ? runsData : []);
         setManualPayouts(Array.isArray(manualData) ? manualData : []);
         setSellers(Array.isArray(sellersData) ? sellersData : []);
       })
-      .finally(() => setLoading(false));
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (signal?.aborted) return;
+        setRuns([]);
+        setManualPayouts([]);
+        setSellers([]);
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false);
+      });
   };
 
   useEffect(() => {
-    load();
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
   }, []);
 
   const markManualPaid = async (payoutId: string) => {
@@ -75,7 +85,7 @@ export default function AdminPayoutRunsPage() {
             History of scheduled payout release runs.
           </p>
         </div>
-        <button className="btn-ghost text-sm py-1.5" onClick={load}>
+        <button className="btn-ghost text-sm py-1.5" onClick={() => load()}>
           Refresh
         </button>
       </div>
@@ -175,17 +185,8 @@ export default function AdminPayoutRunsPage() {
                         {(() => {
                           const s = sellers.find((x) => x.id === p.sellerId);
                           if (!s) return <span>—</span>;
-                          const hasAny = Boolean(s.accountHolder || s.bankName || s.iban || s.swift || s.connectedAccountId);
-                          if (!hasAny) return <span>—</span>;
-                          return (
-                            <div className="space-y-0.5">
-                              {s.accountHolder && <p>Account: {s.accountHolder}</p>}
-                              {s.bankName && <p>Bank: {s.bankName}</p>}
-                              {s.iban && <p>IBAN: {s.iban}</p>}
-                              {s.swift && <p>SWIFT: {s.swift}</p>}
-                              {s.connectedAccountId && <p>Stripe: {s.connectedAccountId}</p>}
-                            </div>
-                          );
+                          if (!s.connectedAccountId) return <span>Stripe not connected</span>;
+                          return <p>Stripe: {s.connectedAccountId}</p>;
                         })()}
                       </td>
                       <td className="p-4 text-amber-400 text-sm">

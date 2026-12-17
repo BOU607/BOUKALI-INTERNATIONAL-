@@ -5,11 +5,16 @@ node_modules
 
 # build
 .next
+.next-integration
+.next-auth-monitor
+.next-release
 out
 dist
 build
 
 # data/ - REMOVED so products.json is deployed to Vercel
+data/sessions.json
+data/admin-credential-version
 
 # misc
 .DS_Store

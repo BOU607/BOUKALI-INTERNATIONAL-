@@ -124,7 +124,7 @@ export default function HomePage() {
               <Link
                 key={cat}
                 href={`/products?category=${encodeURIComponent(cat)}`}
-                className="relative overflow-hidden rounded-xl min-h-[100px] flex items-center justify-center p-4 border border-ink-800 hover:border-brand-500/50 transition-colors group"
+                className={`relative overflow-hidden rounded-xl min-h-[100px] flex items-center justify-center p-4 border border-ink-800 hover:border-brand-500/50 transition-colors group ${bgImage ? "" : "bg-brand-950"}`}
                 style={bgImage ? { backgroundImage: `url(${bgImage})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
               >
                 {bgImage && (

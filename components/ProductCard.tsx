@@ -38,7 +38,7 @@ export function ProductCard({ product, categoryLabel }: ProductCardProps) {
         <button
           type="button"
           onClick={() =>
-            addItem(product.id, 1, { name: product.name, price: product.price, image: product.image, sellerId: product.sellerId })
+            addItem(product.id, 1, { name: product.name, price: product.price, image: product.image, sellerId: product.sellerId, fulfillment: product.fulfillment })
           }
           className="btn-primary w-full mt-3 text-sm py-2"
         >

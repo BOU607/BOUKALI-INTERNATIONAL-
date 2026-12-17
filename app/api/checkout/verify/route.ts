@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import Stripe from "stripe";
 import { patchOrder } from "@/lib/orders-persist";
-
-const stripe = process.env.STRIPE_SECRET_KEY
-  ? new Stripe(process.env.STRIPE_SECRET_KEY)
-  : null;
+import { getStripe, stripeUnavailableMessage } from "@/lib/stripe-server";
 
 export async function GET(req: NextRequest) {
-  if (!stripe) {
-    return NextResponse.json({ error: "Payments not configured" }, { status: 503 });
+  let stripe: ReturnType<typeof getStripe>;
+  try {
+    stripe = getStripe();
+  } catch (error) {
+    return NextResponse.json({ error: stripeUnavailableMessage(error) }, { status: 503 });
   }
 
   const sessionId = req.nextUrl.searchParams.get("session_id");

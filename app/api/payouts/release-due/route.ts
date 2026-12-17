@@ -3,10 +3,7 @@ import Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
 import { getSellerById } from "@/lib/sellers-persist";
 import { addPayoutReleaseRun } from "@/lib/payout-release-runs";
-
-const stripe = process.env.STRIPE_SECRET_KEY
-  ? new Stripe(process.env.STRIPE_SECRET_KEY)
-  : null;
+import { getStripe, sellerTransferBlockReason, stripeUnavailableMessage } from "@/lib/stripe-server";
 
 const defaultReleaseDays = Number(process.env.PAYOUT_AUTO_RELEASE_DAYS || "14");
 
@@ -28,8 +25,11 @@ export async function POST(req: NextRequest) {
   if (!isAuthorized(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!stripe) {
-    return NextResponse.json({ error: "Payments not configured" }, { status: 503 });
+  let stripe: Stripe;
+  try {
+    stripe = getStripe();
+  } catch (error) {
+    return NextResponse.json({ error: stripeUnavailableMessage(error) }, { status: 503 });
   }
 
   const cutoff = new Date(Date.now() - defaultReleaseDays * 24 * 60 * 60 * 1000);
@@ -81,6 +81,12 @@ export async function POST(req: NextRequest) {
           data: { status: "released", releasedAt: new Date() },
         });
         released.push(payout.id);
+        continue;
+      }
+
+      const block = await sellerTransferBlockReason(stripe, seller.connectedAccountId);
+      if (block) {
+        failed.push({ payoutId: payout.id, error: block });
         continue;
       }
 

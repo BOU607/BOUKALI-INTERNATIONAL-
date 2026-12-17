@@ -17,14 +17,30 @@ export default function AdminServicesPage() {
     location: "",
   });
 
-  const load = () => {
-    fetch("/api/services")
-      .then((r) => r.json())
-      .then(setServices)
-      .finally(() => setLoading(false));
+  const load = (signal?: AbortSignal) => {
+    fetch("/api/services", { signal, cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return [] as Service[];
+        const data = await response.json().catch(() => null);
+        return Array.isArray(data) ? (data as Service[]) : [];
+      })
+      .then((services) => {
+        if (!signal?.aborted) setServices(services);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (!signal?.aborted) setServices([]);
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false);
+      });
   };
 
-  useEffect(() => load(), []);
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

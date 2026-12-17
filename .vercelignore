@@ -1,0 +1,17 @@
+.git
+node_modules
+.next
+.next-integration
+.next-auth-monitor
+.next-release
+out
+dist
+build
+.env
+.env*.local
+*.pem
+data/sessions.json
+data/admin-credential-version
+tests
+tsconfig.tsbuildinfo
+mcps

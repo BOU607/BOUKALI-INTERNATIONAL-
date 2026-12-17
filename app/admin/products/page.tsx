@@ -8,14 +8,30 @@ export default function AdminProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const load = () => {
-    fetch("/api/products")
-      .then((r) => r.json())
-      .then(setProducts)
-      .finally(() => setLoading(false));
+  const load = (signal?: AbortSignal) => {
+    fetch("/api/products", { signal, cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return [] as Product[];
+        const data = await response.json().catch(() => null);
+        return Array.isArray(data) ? (data as Product[]) : [];
+      })
+      .then((products) => {
+        if (!signal?.aborted) setProducts(products);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (!signal?.aborted) setProducts([]);
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false);
+      });
   };
 
-  useEffect(() => load(), []);
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, []);
 
   const handleDelete = async (id: string, name: string) => {
     if (!confirm(`Delete "${name}"?`)) return;

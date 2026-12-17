@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Order, OrderItem } from "@/lib/types";
 import { BUYER_FEE_PERCENT, paySellerAmount, SELLER_FEE_PERCENT } from "@/lib/fees";
+import { loadAdminOrders, ordersFailureMessage, type OrdersLoadFailure } from "@/lib/admin-orders-view";
 
 type SellerSafe = {
   id: string;
@@ -10,10 +11,6 @@ type SellerSafe = {
   email: string;
   businessName: string;
   isVerified?: boolean;
-  bankName?: string;
-  accountHolder?: string;
-  iban?: string;
-  swift?: string;
   connectedAccountId?: string;
 };
 
@@ -33,25 +30,54 @@ function orderPayoutsBySeller(order: Order): { sellerId: string; subtotal: numbe
 }
 
 export default function AdminOrdersPage() {
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [orders, setOrders] = useState<Order[] | null>(null);
   const [sellers, setSellers] = useState<SellerSafe[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failure, setFailure] = useState<OrdersLoadFailure | null>(null);
   const [releasingOrderId, setReleasingOrderId] = useState<string | null>(null);
+  const [refundingOrderId, setRefundingOrderId] = useState<string | null>(null);
   const [releaseMessage, setReleaseMessage] = useState<string>("");
 
-  const load = () => {
+  const load = (signal?: AbortSignal) => {
+    setLoading(true);
+    const guardedFetch: typeof fetch = (input, init) => fetch(input, { ...init, signal, cache: "no-store" });
     Promise.all([
-      fetch("/api/orders").then((r) => r.json()),
-      fetch("/api/admin/sellers").then((r) => r.json()),
+      loadAdminOrders(guardedFetch),
+      fetch("/api/admin/sellers", { signal, cache: "no-store" })
+        .then(async (response) => {
+          if (!response.ok) return [] as SellerSafe[];
+          const data = await response.json().catch(() => null);
+          return Array.isArray(data) ? (data as SellerSafe[]) : [];
+        })
+        .catch(() => [] as SellerSafe[]),
     ])
-      .then(([ordersData, sellersData]) => {
-        setOrders(ordersData);
+      .then(([ordersResult, sellersData]) => {
+        if (signal?.aborted) return;
         setSellers(sellersData);
+        if (!ordersResult.ok) {
+          setOrders(null);
+          setFailure(ordersResult.failure);
+          return;
+        }
+        setFailure(null);
+        setOrders(ordersResult.orders);
       })
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (signal?.aborted) return;
+        setOrders(null);
+        setSellers([]);
+        setFailure("network");
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false);
+      });
   };
 
-  useEffect(() => load(), []);
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, []);
 
   const updateStatus = async (orderId: string, status: Order["status"]) => {
     await fetch(`/api/orders/${orderId}`, {
@@ -87,12 +113,41 @@ export default function AdminOrdersPage() {
     }
   };
 
+  const refundOrder = async (orderId: string) => {
+    if (!window.confirm("Refund this card payment? The buyer is repaid and any seller transfer is reversed.")) return;
+    setReleaseMessage("");
+    setRefundingOrderId(orderId);
+    try {
+      const res = await fetch(`/api/orders/${orderId}/refund`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setReleaseMessage(data?.error ?? "Refund failed.");
+      } else {
+        setReleaseMessage("Refund sent through Stripe.");
+        load();
+      }
+    } catch {
+      setReleaseMessage("Refund failed.");
+    } finally {
+      setRefundingOrderId(null);
+    }
+  };
+
   if (loading) {
     return (
       <div className="space-y-4">
         {[1, 2, 3].map((i) => (
           <div key={i} className="card p-6 h-32 animate-pulse" />
         ))}
+      </div>
+    );
+  }
+
+  if (failure || orders === null) {
+    return (
+      <div>
+        <h2 className="font-display text-lg font-medium text-stone-200 mb-6">Orders & sales</h2>
+        <p className="text-amber-200/90" role="alert">{ordersFailureMessage(failure ?? "invalid")}</p>
       </div>
     );
   }
@@ -158,7 +213,6 @@ export default function AdminOrdersPage() {
                     {orderPayoutsBySeller(order).map(({ sellerId, subtotal, fee, pay }) => {
                       const seller = sellers.find((s) => s.id === sellerId);
                       const name = seller ? (seller.businessName || seller.name) : sellerId === "unknown" ? "Unknown seller" : sellerId;
-                      const hasBank = seller && (seller.iban || seller.bankName || seller.accountHolder);
                       return (
                         <div key={sellerId} className="text-sm rounded-lg bg-ink-900/60 p-3 border border-ink-800">
                           <p className="font-medium text-stone-200 flex flex-wrap items-center gap-2">
@@ -172,16 +226,10 @@ export default function AdminOrdersPage() {
                               </span>
                             )}
                           </p>
-                          {hasBank && seller ? (
-                            <div className="mt-1.5 text-xs text-ink-500 font-mono space-y-0.5">
-                              {seller.accountHolder && <p>Account: {seller.accountHolder}</p>}
-                              {seller.bankName && <p>Bank: {seller.bankName}</p>}
-                              {seller.iban && <p>IBAN: {seller.iban}</p>}
-                              {seller.swift && <p>SWIFT: {seller.swift}</p>}
-                              {seller.connectedAccountId && <p>Stripe: {seller.connectedAccountId}</p>}
-                            </div>
+                          {seller?.connectedAccountId ? (
+                            <p className="mt-1 text-xs text-ink-500 font-mono">Stripe: {seller.connectedAccountId}</p>
                           ) : (
-                            <p className="mt-1 text-xs text-amber-500/90">No payout details on file</p>
+                            <p className="mt-1 text-xs text-amber-500/90">Seller has not finished Stripe Connect</p>
                           )}
                         </div>
                       );
@@ -232,11 +280,21 @@ export default function AdminOrdersPage() {
                 <button
                   type="button"
                   className="btn-primary text-sm py-3 px-4 w-full max-w-md"
-                  disabled={releasingOrderId === order.id}
+                  disabled={releasingOrderId === order.id || refundingOrderId === order.id}
                   onClick={() => confirmDeliveryAndRelease(order.id)}
                 >
                   {releasingOrderId === order.id ? "Releasing…" : "Confirm delivery — release Stripe payout"}
                 </button>
+                {order.paymentIntentId && (
+                  <button
+                    type="button"
+                    className="mt-2 text-sm py-2 px-4 rounded-md border border-red-900/60 text-red-300 hover:bg-red-950/40 disabled:opacity-50"
+                    disabled={releasingOrderId === order.id || refundingOrderId === order.id}
+                    onClick={() => refundOrder(order.id)}
+                  >
+                    {refundingOrderId === order.id ? "Refunding…" : "Refund card payment"}
+                  </button>
+                )}
                 {order.payoutTransfers?.some((t) => (t as any).mode === "manual" || String((t as any).transferId || "").startsWith("manual:")) && (
                   <p className="text-xs text-amber-400 mt-3">
                     This order contains at least one <span className="font-medium">manual payout</span>. Check the Payouts section above for seller bank details.

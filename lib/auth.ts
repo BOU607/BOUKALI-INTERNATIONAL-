@@ -1,7 +1,14 @@
+import { randomUUID } from "crypto";
 import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
+import { encode, type JWT } from "next-auth/jwt";
 import { compare } from "bcryptjs";
-import { getSellerByEmail } from "./sellers-persist";
+import { readAdminCredentialVersion } from "./admin-credential";
+import { getSellerByEmail, getSellerById } from "./sellers-persist";
+import { authorizeToken } from "./session-access";
+import { encodeCappedSession } from "./session-cookie";
+import { assessSession, limitsForRole, nowSeconds, sessionEnforced, type SessionRole } from "./session-policy";
+import { accountKey, registerSession, revokeSession } from "./session-registry";
 
 export const authOptions: NextAuthOptions = {
   secret: process.env.NEXTAUTH_SECRET,
@@ -44,14 +51,72 @@ export const authOptions: NextAuthOptions = {
       },
     }),
   ],
-  session: { strategy: "jwt", maxAge: 24 * 60 * 60 },
+  session: { strategy: "jwt", maxAge: configuredSessionMaxAge() },
+  jwt: {
+    async encode(params) {
+      if (!sessionEnforced(process.env)) return encode(params);
+      return encodeCappedSession(params, process.env);
+    },
+  },
   pages: { signIn: "/admin/login", error: "/admin/login" },
+  events: {
+    async signOut(message) {
+      if (!sessionEnforced(process.env)) return;
+      const sid = "token" in message ? message.token?.sid : undefined;
+      if (typeof sid !== "string" || !sid) return;
+      await revokeSession(sid);
+    },
+  },
   callbacks: {
-    jwt({ token, user }) {
+    async jwt({ token, user }) {
       if (user) {
         token.id = user.id;
         token.role = user.role;
+        if (sessionEnforced(process.env)) {
+          const role = sessionRole(user.role);
+          const id = user.id?.trim();
+          if (!role || !id) throw new Error("SessionExpired");
+          const now = nowSeconds();
+          const sid = randomUUID();
+          token.sid = sid;
+          token.loginAt = now;
+          token.lastActive = now;
+          token.role = role;
+          token.id = id;
+          const limits = limitsForRole(role, process.env);
+          const credentialVersion = role === "admin" ? await readAdminCredentialVersion() : null;
+          if (role === "admin" && !credentialVersion) throw new Error("SessionExpired");
+          const registered = await registerSession({
+            sid,
+            accountId: accountKey(role, id),
+            role,
+            loginAt: now,
+            expiresAt: now + limits.absoluteSeconds,
+            revokedAt: 0,
+            credentialVersion,
+          });
+          if (role === "seller") {
+            const seller = await getSellerById(id);
+            if (!seller || seller.status !== "approved") {
+              await revokeSession(registered.sid).catch(() => undefined);
+              throw new Error("SessionExpired");
+            }
+          }
+          if (role === "admin") {
+            const latest = await readAdminCredentialVersion();
+            if (latest !== credentialVersion) {
+              await revokeSession(registered.sid).catch(() => undefined);
+              throw new Error("SessionExpired");
+            }
+          }
+        }
+        return token;
       }
+      if (!sessionEnforced(process.env)) return token;
+      const verdict = assessSession(claimsFrom(token), nowSeconds(), process.env);
+      if (!verdict.ok) throw new Error("SessionExpired");
+      const access = await authorizeToken(token);
+      if (!access.ok) throw new Error("SessionExpired");
       return token;
     },
     session({ session, token }) {
@@ -63,3 +128,18 @@ export const authOptions: NextAuthOptions = {
     },
   },
 };
+
+function claimsFrom(token: JWT) {
+  return { role: token.role, loginAt: token.loginAt, lastActive: token.lastActive };
+}
+
+function sessionRole(role: string | undefined): SessionRole | null {
+  return role === "admin" || role === "seller" ? role : null;
+}
+
+function configuredSessionMaxAge(): number {
+  if (!sessionEnforced(process.env)) return 24 * 60 * 60;
+  const admin = limitsForRole("admin", process.env).absoluteSeconds;
+  const seller = limitsForRole("seller", process.env).absoluteSeconds;
+  return Math.max(admin, seller);
+}

@@ -18,6 +18,10 @@ body {
   font-feature-settings: "rlig" 1, "calt" 1;
 }
 
+html[data-confidential-lock="1"] [data-confidential] {
+  display: none !important;
+}
+
 @layer components {
   .btn {
     @apply inline-flex items-center justify-center rounded-xl font-medium transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-ink-950 disabled:opacity-50;

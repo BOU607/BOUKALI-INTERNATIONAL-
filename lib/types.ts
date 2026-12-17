@@ -41,6 +41,8 @@ export type Product = {
   category: string;
   stock: number;
   createdAt: string;
+  /** Digital services are delivered without a shipping address. */
+  fulfillment?: "physical" | "digital";
 };
 
 export type CartItem = {
@@ -50,6 +52,7 @@ export type CartItem = {
   name?: string;
   price?: number;
   image?: string;
+  fulfillment?: "physical" | "digital";
 };
 
 export type OrderItem = {
@@ -59,6 +62,8 @@ export type OrderItem = {
   price: number;
   quantity: number;
   image: string;
+  /** Omitted or physical: the seller needs the delivery address. Digital: address is withheld. */
+  fulfillment?: "physical" | "digital";
 };
 
 /** Approximate location from IP (e.g. Vercel geo headers) */
@@ -89,6 +94,8 @@ export type Order = {
   sellerFee?: number;
   /** Stripe payment intent id from Checkout Session (if card payment). */
   paymentIntentId?: string;
+  /** Set when Stripe reports a failed card payment. No card data is stored. */
+  paymentFailureReason?: string;
   /** Stripe transfer group used for seller payouts for this order. */
   transferGroup?: string;
   /** Seller payout transfers created after delivery confirmation. */

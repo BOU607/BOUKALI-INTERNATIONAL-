@@ -77,6 +77,7 @@ export function sanitizeOrderItem(item: unknown): {
   price: number;
   quantity: number;
   image: string;
+  fulfillment?: "physical" | "digital";
 } | null {
   if (!item || typeof item !== "object") return null;
   const o = item as Record<string, unknown>;
@@ -86,8 +87,9 @@ export function sanitizeOrderItem(item: unknown): {
   const price = Number(o.price);
   const quantity = Math.min(Math.max(Number(o.quantity) | 0, 1), 999);
   const image = sanitizeString(o.image, 2000);
+  const fulfillment = o.fulfillment === "digital" ? "digital" : o.fulfillment === "physical" ? "physical" : undefined;
   if (!productId || !Number.isFinite(price) || price < 0) return null;
-  return { productId, sellerId: sellerId || undefined, name, price, quantity, image };
+  return { productId, sellerId: sellerId || undefined, name, price, quantity, image, ...(fulfillment ? { fulfillment } : {}) };
 }
 
 /** Validate and sanitize full order items array */
@@ -98,8 +100,9 @@ export function sanitizeOrderItems(items: unknown[]): Array<{
   price: number;
   quantity: number;
   image: string;
+  fulfillment?: "physical" | "digital";
 }> | null {
-  const out: Array<{ productId: string; sellerId?: string; name: string; price: number; quantity: number; image: string }> = [];
+  const out: Array<{ productId: string; sellerId?: string; name: string; price: number; quantity: number; image: string; fulfillment?: "physical" | "digital" }> = [];
   for (const item of items) {
     const s = sanitizeOrderItem(item);
     if (!s) return null;

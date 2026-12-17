@@ -5,7 +5,7 @@ import type { CartItem } from "@/lib/types";
 
 type CartContextValue = {
   items: CartItem[];
-  addItem: (productId: string, quantity?: number, product?: { name: string; price: number; image: string; sellerId?: string }) => void;
+  addItem: (productId: string, quantity?: number, product?: { name: string; price: number; image: string; sellerId?: string; fulfillment?: "physical" | "digital" }) => void;
   removeItem: (productId: string) => void;
   updateQuantity: (productId: string, quantity: number) => void;
   clearCart: () => void;
@@ -38,6 +38,7 @@ function loadCart(): CartItem[] {
         name: typeof item.name === "string" ? item.name : undefined,
         price: typeof item.price === "number" ? item.price : undefined,
         image: typeof item.image === "string" ? item.image : undefined,
+        fulfillment: item.fulfillment === "digital" || item.fulfillment === "physical" ? item.fulfillment : undefined,
       });
     }
     return Array.from(byId.values());
@@ -65,7 +66,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [items, mounted]);
 
   const addItem = useCallback(
-    (productId: string, quantity = 1, product?: { name: string; price: number; image: string; sellerId?: string }) => {
+    (productId: string, quantity = 1, product?: { name: string; price: number; image: string; sellerId?: string; fulfillment?: "physical" | "digital" }) => {
       setItems((prev) => {
         const existing = prev.find((i) => i.productId === productId);
         if (existing) {
@@ -82,6 +83,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             name: product?.name,
             price: product?.price,
             image: product?.image,
+            fulfillment: product?.fulfillment,
           },
         ];
       });
