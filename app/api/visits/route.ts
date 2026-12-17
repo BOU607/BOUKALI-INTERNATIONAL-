@@ -1,22 +1,14 @@
-import { NextRequest, NextResponse } from "next/server";
-import { getToken } from "next-auth/jwt";
+import { NextResponse } from "next/server";
+import { applyConfidentialCacheHeaders } from "@/lib/confidential-cache";
+import { requireAdministrator } from "@/lib/admin-api-auth";
 import { getVisits, isKvConfigured } from "@/lib/visits-persist";
 
-/** GET recent visits (admin only) — list of connections with detected location */
-export async function GET(req: NextRequest) {
-  const secret = process.env.NEXTAUTH_SECRET;
-  if (!secret) {
-    return NextResponse.json({ error: "Server not configured" }, { status: 503 });
-  }
-  let token = null;
-  try {
-    token = await getToken({ req, secret });
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (!token) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+/** GET recent visits. Requires a valid administrator session. Sellers and other signed-in users receive 403. */
+export async function GET() {
+  const access = await requireAdministrator();
+  if (!access.ok) return access.response;
   const visits = await getVisits();
-  return NextResponse.json({ visits, kvConfigured: isKvConfigured() });
+  const response = NextResponse.json({ visits, kvConfigured: isKvConfigured() });
+  applyConfidentialCacheHeaders(response.headers);
+  return response;
 }

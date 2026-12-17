@@ -12,6 +12,7 @@ build
 *.pem
 data/sessions.json
 data/admin-credential-version
+data/visits.json
 tests
 tsconfig.tsbuildinfo
 mcps

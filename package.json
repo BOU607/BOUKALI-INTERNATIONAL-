@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test:security": "node --experimental-strip-types --import ./tests/register-ts.mjs --test tests/seller-access.test.ts tests/session-policy.test.ts tests/session-revocation.test.ts tests/confidential-cache.test.ts",
+    "test:security": "node --experimental-strip-types --import ./tests/register-ts.mjs --test tests/seller-access.test.ts tests/session-policy.test.ts tests/session-revocation.test.ts tests/confidential-cache.test.ts tests/admin-api-auth.test.ts",
     "test:integration": "node tests/seller-orders.integration.mjs",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",

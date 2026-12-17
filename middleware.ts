@@ -62,6 +62,11 @@ function apiDenied(): NextResponse {
   return sealConfidential(addSecurityHeaders(res, documentPolicy().policy));
 }
 
+function apiForbidden(): NextResponse {
+  const res = NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  return sealConfidential(addSecurityHeaders(res, documentPolicy().policy));
+}
+
 async function registryAllows(req: NextRequest): Promise<boolean> {
   try {
     const url = new URL("/api/internal/session-check", req.url);
@@ -106,6 +111,12 @@ export async function middleware(req: NextRequest) {
       return apiDenied();
     }
     if (!token) return apiDenied();
+    if (path === "/api/visits") {
+      const visitVerdict = assessSession(token, nowSeconds(), process.env);
+      if (!visitVerdict.ok || !(await registryAllows(req))) return apiDenied();
+      if (token.role !== "admin") return apiForbidden();
+      return touchActivity(next(), token, secret);
+    }
     if (apiAccess === "admin" && token.role !== "admin") return apiDenied();
     if (apiAccess === "seller" && token.role !== "seller") return apiDenied();
     if (apiAccess === "either" && token.role !== "admin" && token.role !== "seller") return apiDenied();
