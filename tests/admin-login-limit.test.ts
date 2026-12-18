@@ -5,9 +5,12 @@ import {
   ADMIN_IP_LIMIT,
   ADMIN_PAIR_LIMIT,
   ADMIN_WINDOW_MS,
+  adminLoginMemoryCountForTests,
   adminLoginScopes,
   adminLoginWindowMs,
   consumeAdminLoginAttempt,
+  lastAdminLoginReservationForTests,
+  releaseAdminLoginReservationForTests,
   resetAdminLoginMemoryForTests,
   setAdminLoginReserveForTests,
   setAdminLoginTimingPadForTests,
@@ -89,6 +92,7 @@ describe("administrator login rate limit", () => {
     const results = await Promise.all(Array.from({ length: 10 }, () => attempt("wrong-password")));
     assert.equal(results.filter(Boolean).length, 0);
     assert.equal(checks, ADMIN_PAIR_LIMIT);
+    assert.equal(adminLoginMemoryCountForTests(adminLoginScopes(EMAIL, undefined, env())[0].key), ADMIN_PAIR_LIMIT);
     assert.equal(await attempt(PASSWORD), false);
     assert.equal(checks, ADMIN_PAIR_LIMIT);
   });
@@ -104,8 +108,13 @@ describe("administrator login rate limit", () => {
 
   it("uses only the platform address on Vercel and still limits that account across addresses", async () => {
     const production = env({ VERCEL: "1" });
-    assert.equal(trustedClientIp({ "x-forwarded-for": "203.0.113.8", "x-vercel-forwarded-for": "198.51.100.10" }, production), "198.51.100.10");
-    assert.equal(trustedClientIp({ "x-forwarded-for": "203.0.113.8" }, production), "unknown");
+    assert.equal(trustedClientIp({
+      "x-forwarded-for": "203.0.113.8",
+      "x-real-ip": "203.0.113.9",
+      "x-vercel-forwarded-for": "198.51.100.10, 10.0.0.1",
+    }, production), "198.51.100.10");
+    assert.equal(trustedClientIp({ "x-forwarded-for": "203.0.113.8", "x-real-ip": "198.51.100.10" }, production), "unknown");
+    assert.equal(trustedClientIp({ "x-vercel-forwarded-for": "::ffff:198.51.100.10" }, production), "198.51.100.10");
     for (let i = 0; i < ADMIN_ACCOUNT_LIMIT; i += 1) {
       const headers = { "x-vercel-forwarded-for": `198.51.100.${i + 1}` };
       assert.equal(await attempt("wrong-password", { headers, environment: production }), false);
@@ -166,6 +175,78 @@ describe("administrator login rate limit", () => {
     assert.equal(keys.includes(EMAIL), false);
     assert.equal(keys.includes(PASSWORD), false);
     assert.equal(keys.includes("@"), false);
+  });
+
+  it("does not let a finished attempt change a newer window or go below zero", async () => {
+    const key = adminLoginScopes(EMAIL, undefined, env())[0].key;
+    const accepted = await consumeAdminLoginAttempt({
+      submittedEmail: EMAIL,
+      submittedPassword: PASSWORD,
+      env: env(),
+      timingPad: async () => undefined,
+      verify: async () => {
+        now = 15_000;
+        assert.equal(await attempt("wrong-password"), false);
+        assert.equal(adminLoginMemoryCountForTests(key), 1);
+        return true;
+      },
+    });
+    assert.equal(accepted, true);
+    assert.equal(adminLoginMemoryCountForTests(key), 1);
+    assert.deepEqual(await Promise.all([attempt(PASSWORD), attempt(PASSWORD)]), [true, true]);
+    assert.equal(adminLoginMemoryCountForTests(key), 1);
+  });
+
+  it("releases one success twice and keeps three recorded failures", async () => {
+    const key = adminLoginScopes(EMAIL, undefined, env())[0].key;
+    for (let i = 0; i < 3; i += 1) assert.equal(await attempt("wrong-password"), false);
+    assert.equal(await attempt(PASSWORD), true);
+    const success = lastAdminLoginReservationForTests();
+    assert.ok(success);
+    await releaseAdminLoginReservationForTests({ submittedEmail: EMAIL, env: env(), ...success });
+    assert.equal(adminLoginMemoryCountForTests(key), 3);
+    let finishOther = (_accepted: boolean) => undefined;
+    let markHeld = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      markHeld = resolve;
+    });
+    const other = consumeAdminLoginAttempt({
+      submittedEmail: EMAIL,
+      submittedPassword: PASSWORD,
+      env: env(),
+      timingPad: async () => undefined,
+      verify: () => {
+        markHeld();
+        return new Promise<boolean>((resolve) => {
+          finishOther = resolve;
+        });
+      },
+    });
+    await held;
+    assert.equal(adminLoginMemoryCountForTests(key), 4);
+    await releaseAdminLoginReservationForTests({ submittedEmail: EMAIL, env: env(), ...success });
+    assert.equal(adminLoginMemoryCountForTests(key), 4);
+    finishOther(true);
+    assert.equal(await other, true);
+    assert.equal(adminLoginMemoryCountForTests(key), 3);
+  });
+
+  it("discards an expired success without leaving a negative counter", async () => {
+    const key = adminLoginScopes(EMAIL, undefined, env())[0].key;
+    const accepted = await consumeAdminLoginAttempt({
+      submittedEmail: EMAIL,
+      submittedPassword: PASSWORD,
+      env: env(),
+      timingPad: async () => undefined,
+      verify: async () => {
+        now = 15_000;
+        return true;
+      },
+    });
+    assert.equal(accepted, true);
+    assert.equal(adminLoginMemoryCountForTests(key), null);
+    assert.equal(await attempt("wrong-password"), false);
+    assert.equal(adminLoginMemoryCountForTests(key), 1);
   });
 
   it("ignores shortened test settings in production", () => {

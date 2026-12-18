@@ -14,35 +14,58 @@ export const ADMIN_WINDOW_MS = 15 * 60 * 1000;
 const RESERVE_SCRIPT = `
 local windowMs = tonumber(ARGV[1])
 local limits = { tonumber(ARGV[2]), tonumber(ARGV[3]), tonumber(ARGV[4]) }
+local time = redis.call('TIME')
+local created = time[1] .. ':' .. time[2]
 local counts = {}
+local windows = {}
 for i = 1, #KEYS do
-  local count = redis.call('INCR', KEYS[i])
-  if redis.call('PTTL', KEYS[i]) < 0 then
+  local count = redis.call('HINCRBY', KEYS[i], 'count', 1)
+  local window = redis.call('HGET', KEYS[i], 'window')
+  if not window then
+    window = created
+    redis.call('HSET', KEYS[i], 'window', window)
     redis.call('PEXPIRE', KEYS[i], windowMs)
   end
   counts[i] = count
+  windows[i] = window
 end
 for i = 1, #KEYS do
   if counts[i] > limits[i] then
     for j = 1, #KEYS do
-      local nextCount = redis.call('DECR', KEYS[j])
+      local nextCount = redis.call('HINCRBY', KEYS[j], 'count', -1)
       if nextCount <= 0 then redis.call('DEL', KEYS[j]) end
     end
-    return 0
+    return {0}
+  end
+end
+local ttl = redis.call('PTTL', KEYS[1])
+if ttl < 1 then ttl = windowMs end
+local seq = redis.call('INCR', 'miaha:admin-auth:v1:reservation-seq')
+redis.call('PEXPIRE', 'miaha:admin-auth:v1:reservation-seq', ttl)
+local token = 'miaha:admin-auth:v1:hold:' .. created .. ':' .. seq
+redis.call('SET', token, '1', 'PX', ttl)
+return {1, windows[1], windows[2], windows[3], token}
+`;
+
+const RELEASE_SCRIPT = `
+if redis.call('DEL', ARGV[4]) ~= 1 then
+  return 0
+end
+for i = 1, #KEYS do
+  if redis.call('EXISTS', KEYS[i]) == 1 then
+    local window = redis.call('HGET', KEYS[i], 'window')
+    local count = tonumber(redis.call('HGET', KEYS[i], 'count') or '0')
+    if window == ARGV[i] and count > 0 then
+      local nextCount = redis.call('HINCRBY', KEYS[i], 'count', -1)
+      if nextCount <= 0 then redis.call('DEL', KEYS[i]) end
+    end
   end
 end
 return 1
 `;
 
-const RELEASE_SCRIPT = `
-for i = 1, #KEYS do
-  if redis.call('EXISTS', KEYS[i]) == 1 then
-    local nextCount = redis.call('DECR', KEYS[i])
-    if nextCount <= 0 then redis.call('DEL', KEYS[i]) end
-  end
-end
-return 1
-`;
+export const adminLoginReserveScript = RESERVE_SCRIPT;
+export const adminLoginReleaseScript = RELEASE_SCRIPT;
 
 type Env = Record<string, string | undefined>;
 type HeaderValue = string | string[] | undefined;
@@ -52,16 +75,27 @@ type Bucket = { count: number; expiresAt: number };
 type Scope = { key: string; limit: number };
 
 const memoryBuckets = new Map<string, Bucket>();
+const openHolds = new Set<string>();
+let holdSequence = 0;
 let memoryNow = () => Date.now();
+let lastReservation: { windows: string[]; token: string } | null = null;
 let timingPadOverride: ((password: unknown) => Promise<void>) | null = null;
 let reserveOverride: ((scopes: Scope[], windowMs: number) => Promise<boolean> | boolean) | null = null;
 let dummyHash: Promise<string> | null = null;
 
 export function resetAdminLoginMemoryForTests(now: () => number = () => Date.now()) {
   memoryBuckets.clear();
+  openHolds.clear();
+  holdSequence = 0;
+  lastReservation = null;
   memoryNow = now;
   timingPadOverride = null;
   reserveOverride = null;
+}
+
+export function lastAdminLoginReservationForTests(): { windows: string[]; token: string } | null {
+  if (!lastReservation) return null;
+  return { token: lastReservation.token, windows: [...lastReservation.windows] };
 }
 
 export function setAdminLoginTimingPadForTests(pad: ((password: unknown) => Promise<void>) | null) {
@@ -163,7 +197,7 @@ function activeBucket(key: string, now: number): Bucket | null {
   return bucket;
 }
 
-function reserveMemory(scopes: Scope[], windowMs: number): boolean {
+function reserveMemory(scopes: Scope[], windowMs: number): { allowed: boolean; windows: string[]; token: string } {
   const now = memoryNow();
   const snapshot = scopes.map((scope) => [scope.key, activeBucket(scope.key, now)] as const);
   for (const scope of scopes) {
@@ -178,37 +212,76 @@ function reserveMemory(scopes: Scope[], windowMs: number): boolean {
         if (previous) memoryBuckets.set(key, previous);
         else memoryBuckets.delete(key);
       }
-      return false;
+      return { allowed: false, windows: [], token: "" };
     }
   }
-  return true;
+  const windows = scopes.map((scope) => String(memoryBuckets.get(scope.key)?.expiresAt ?? ""));
+  const token = `${windows[0]}:${++holdSequence}`;
+  openHolds.add(token);
+  return { allowed: true, windows, token };
 }
 
-function releaseMemory(scopes: Scope[]) {
-  const now = memoryNow();
-  for (const scope of scopes) {
-    const current = activeBucket(scope.key, now);
-    if (!current) continue;
-    if (current.count <= 1) memoryBuckets.delete(scope.key);
-    else memoryBuckets.set(scope.key, { count: current.count - 1, expiresAt: current.expiresAt });
+function releaseMemory(scopes: Scope[], windows: string[], token: string) {
+  if (!openHolds.delete(token)) return;
+  for (let index = 0; index < scopes.length; index += 1) {
+    const current = memoryBuckets.get(scopes[index].key);
+    if (!current || String(current.expiresAt) !== windows[index] || current.count <= 0) continue;
+    if (current.count <= 1) memoryBuckets.delete(scopes[index].key);
+    else memoryBuckets.set(scopes[index].key, { count: current.count - 1, expiresAt: current.expiresAt });
   }
 }
 
-async function reserveRedis(scopes: Scope[], windowMs: number): Promise<boolean> {
+export function adminLoginMemoryCountForTests(key: string): number | null {
+  const bucket = memoryBuckets.get(key);
+  if (!bucket || bucket.expiresAt <= memoryNow()) return null;
+  return bucket.count;
+}
+
+function reservationFrom(result: unknown): { allowed: boolean; windows: string[]; token: string } | null {
+  const value = result && typeof result === "object" && "result" in result
+    ? (result as { result: unknown }).result
+    : result;
+  if (!Array.isArray(value) || value.length < 1) return null;
+  if (Number(value[0]) !== 1) return { allowed: false, windows: [], token: "" };
+  if (value.length !== 5) return null;
+  return {
+    allowed: true,
+    windows: [String(value[1]), String(value[2]), String(value[3])],
+    token: String(value[4]),
+  };
+}
+
+async function reserveRedis(scopes: Scope[], windowMs: number): Promise<{ allowed: boolean; windows: string[]; token: string }> {
   const redis = await getAtomicRedis();
-  if (!redis) return false;
-  const result = await redis.eval(
+  if (!redis) return { allowed: false, windows: [], token: "" };
+  const parsed = reservationFrom(await redis.eval(
     RESERVE_SCRIPT,
     scopes.map((scope) => scope.key),
     [String(windowMs), ...scopes.map((scope) => String(scope.limit))]
-  );
-  return Number(result) === 1;
+  ));
+  if (!parsed) return { allowed: false, windows: [], token: "" };
+  return parsed;
 }
 
-async function releaseRedis(scopes: Scope[]) {
+async function releaseRedis(scopes: Scope[], windows: string[], token: string) {
   const redis = await getAtomicRedis();
   if (!redis) return;
-  await redis.eval(RELEASE_SCRIPT, scopes.map((scope) => scope.key), []);
+  await redis.eval(RELEASE_SCRIPT, scopes.map((scope) => scope.key), [...windows, token]);
+}
+
+export async function releaseAdminLoginReservationForTests(input: {
+  submittedEmail: unknown;
+  headers?: HeadersLike;
+  env: Env;
+  windows: string[];
+  token: string;
+}): Promise<void> {
+  const scopes = adminLoginScopes(input.submittedEmail, input.headers, input.env);
+  if (usesMemoryStore(input.env)) {
+    releaseMemory(scopes, input.windows, input.token);
+    return;
+  }
+  await releaseRedis(scopes, input.windows, input.token);
 }
 
 async function defaultTimingPad(password: unknown) {
@@ -235,19 +308,28 @@ export async function consumeAdminLoginAttempt(input: {
   const memory = usesMemoryStore(env);
   let allowed = false;
   let reserved = false;
+  let windows: string[] = [];
+  let token = "";
   try {
     if (reserveOverride && env.NODE_ENV !== "production") {
       allowed = await reserveOverride(scopes, windowMs);
       reserved = allowed;
     } else if (memory) {
-      allowed = reserveMemory(scopes, windowMs);
+      const reservation = reserveMemory(scopes, windowMs);
+      allowed = reservation.allowed;
+      windows = reservation.windows;
+      token = reservation.token;
       reserved = allowed;
     } else if (!envHasRedis(env)) {
       allowed = env.NODE_ENV !== "production";
     } else {
-      allowed = await reserveRedis(scopes, windowMs);
+      const reservation = await reserveRedis(scopes, windowMs);
+      allowed = reservation.allowed;
+      windows = reservation.windows;
+      token = reservation.token;
       reserved = allowed;
     }
+    if (reserved && token) lastReservation = { windows: [...windows], token };
   } catch {
     console.error("Administrator sign-in limiter is unavailable.");
     return false;
@@ -265,8 +347,10 @@ export async function consumeAdminLoginAttempt(input: {
     if (!accepted) return false;
     if (!reserved) return true;
     try {
-      if (memory) releaseMemory(scopes);
-      else await releaseRedis(scopes);
+      if (windows.length !== scopes.length || !token) {
+        console.error("Administrator sign-in limiter is unavailable.");
+      } else if (memory) releaseMemory(scopes, windows, token);
+      else await releaseRedis(scopes, windows, token);
     } catch {
       console.error("Administrator sign-in limiter is unavailable.");
     }
