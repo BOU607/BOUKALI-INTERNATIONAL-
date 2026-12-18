@@ -12,6 +12,7 @@ node_modules
 .next-totp
 .next-session
 .next-rollback
+.next-payment
 out
 dist
 build

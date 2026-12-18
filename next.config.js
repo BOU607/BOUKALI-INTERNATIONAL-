@@ -1,5 +1,5 @@
 /** @type {import('next').NextConfig} */
-const ALLOWED_DIST_DIRS = new Set([".next", ".next-integration", ".next-auth-monitor", ".next-release", ".next-rate-limit", ".next-totp", ".next-session", ".next-rollback"]);
+const ALLOWED_DIST_DIRS = new Set([".next", ".next-integration", ".next-auth-monitor", ".next-release", ".next-rate-limit", ".next-totp", ".next-session", ".next-rollback", ".next-payment"]);
 
 /**
  * Production verification uses `.next`.
@@ -10,13 +10,14 @@ const ALLOWED_DIST_DIRS = new Set([".next", ".next-integration", ".next-auth-mon
  * The administrator authenticator monitor uses MIAHA_DIST_DIR=.next-totp.
  * The session enforcement monitor uses MIAHA_DIST_DIR=.next-session.
  * The safe rollback build uses MIAHA_DIST_DIR=.next-rollback. Start it only on an isolated port.
+ * The isolated payment server uses MIAHA_DIST_DIR=.next-payment on port 3120.
  * Neither development server can replace the production files.
  */
 function distDir() {
   const requested = (process.env.MIAHA_DIST_DIR || "").trim();
   if (!requested) return ".next";
   if (!ALLOWED_DIST_DIRS.has(requested)) {
-    throw new Error("MIAHA_DIST_DIR must be .next, .next-integration, .next-auth-monitor, .next-release, .next-rate-limit, .next-totp, .next-session, or .next-rollback");
+    throw new Error("MIAHA_DIST_DIR must be .next, .next-integration, .next-auth-monitor, .next-release, .next-rate-limit, .next-totp, .next-session, .next-rollback, or .next-payment");
   }
   return requested;
 }

@@ -1,35 +1,37 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getOrderById } from "@/lib/store";
+import { paymentFailure } from "@/lib/payment-admin";
+import { paymentLedger } from "@/lib/payment-runtime";
 
-/**
- * GET /api/order-track?orderId=xxx&email=xxx
- * Returns order status and details only if the email matches the order's customer email.
- */
+/** Email and order id return a status label only. */
 export async function GET(req: NextRequest) {
-  const orderId = req.nextUrl.searchParams.get("orderId")?.trim();
-  const email = req.nextUrl.searchParams.get("email")?.trim();
-
-  if (!orderId || !email) {
-    return NextResponse.json(
-      { error: "Order ID and email are required." },
-      { status: 400 }
-    );
+  const orderId = req.nextUrl.searchParams.get("orderId")?.trim() ?? "";
+  const email = req.nextUrl.searchParams.get("email")?.trim() ?? "";
+  try {
+    return NextResponse.json(await paymentLedger().publicTrack(orderId, email));
+  } catch (error) {
+    return paymentFailure(error);
   }
+}
 
-  const order = getOrderById(orderId);
-  if (!order) {
-    return NextResponse.json({ error: "Order not found." }, { status: 404 });
+export async function POST(req: NextRequest) {
+  const body = await req.json().catch(() => null);
+  try {
+    const order = await paymentLedger().confidentialTrack(String(body?.orderId ?? ""), String(body?.code ?? ""));
+    return NextResponse.json({
+      id: order.id,
+      email: order.email,
+      totalMinor: order.totalMinor,
+      currency: order.currency,
+      payment: order.payment,
+      customer: order.customer ?? null,
+      items: order.items,
+      sellers: order.sellers.map((seller) => ({
+        sellerId: seller.sellerId,
+        fulfillment: seller.fulfillment,
+        allocationMinor: seller.allocationMinor,
+      })),
+    });
+  } catch (error) {
+    return paymentFailure(error);
   }
-
-  if (order.customer.email.toLowerCase() !== email.toLowerCase()) {
-    return NextResponse.json({ error: "Order not found." }, { status: 404 });
-  }
-
-  return NextResponse.json({
-    id: order.id,
-    status: order.status,
-    items: order.items,
-    total: order.total,
-    createdAt: order.createdAt,
-  });
 }

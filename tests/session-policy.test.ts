@@ -106,6 +106,8 @@ describe("protected API classification", () => {
     assert.equal(protectedApiAccess("/api/admin/sellers", "GET"), "admin");
     assert.equal(protectedApiAccess("/api/auth/session", "GET"), null);
     assert.equal(protectedApiAccess("/api/orders/ord-1/confirm-received", "POST"), null);
+    assert.equal(protectedApiAccess("/api/orders/ord-1/receipt-code", "POST"), null);
+    assert.equal(protectedApiAccess("/api/orders/ord-1/access-code", "POST"), null);
     assert.equal(protectedApiAccess("/api/orders/release-due", "POST"), null);
     assert.equal(protectedApiAccess("/api/orders/release-due", "GET"), null);
     assert.equal(protectedApiAccess("/api/payouts/release-due", "POST"), null);

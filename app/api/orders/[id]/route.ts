@@ -46,6 +46,9 @@ export async function PATCH(
   if (typeof status !== "string" || !VALID_STATUSES.includes(status as Order["status"])) {
     return NextResponse.json({ error: "Invalid status" }, { status: 400 });
   }
+  if (status === "paid" || status === "refunded" || status === "delivered") {
+    return NextResponse.json({ error: "Payment, refund, and delivery states come from the ledger" }, { status: 409 });
+  }
 
   const order = await updateOrderStatus(orderId, status as Order["status"]);
   if (!order) return NextResponse.json({ error: "Not found" }, { status: 404 });

@@ -1,114 +1,84 @@
+import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import Stripe from "stripe";
-import { getOrderById, getOrders, patchOrder } from "@/lib/orders-persist";
-import { getStripe, stripeUnavailableMessage } from "@/lib/stripe-server";
-import type { Order } from "@/lib/types";
+import { paymentFailure } from "@/lib/payment-admin";
+import { PaymentError } from "@/lib/payment-ledger";
+import { paymentLedger } from "@/lib/payment-runtime";
+import { paymentSimulationEnabled } from "@/lib/payment-sim";
 
-async function orderIdForPayment(paymentIntentId?: string | null, metadataOrderId?: string | null) {
-  if (metadataOrderId) return metadataOrderId;
-  if (!paymentIntentId) return undefined;
-  const orders = await getOrders();
-  return orders.find((order) => order.paymentIntentId === paymentIntentId)?.id;
-}
-
-async function markOrder(orderId: string, updates: Partial<Order>) {
-  const order = await getOrderById(orderId);
-  if (!order) return;
-  await patchOrder(orderId, updates);
+function retryableFailure(error: unknown): boolean {
+  if (!(error instanceof PaymentError)) return true;
+  return error.code === "timeout" || error.code === "crash" || error.code === "ambiguous" || error.code === "busy" || error.code === "mismatch";
 }
 
 /**
- * Verified Stripe webhooks are the record of payment, failure, refund, and dispute.
- * The raw body is used only to check the signature. Card data is never stored.
+ * Simulated webhooks are checked with the isolated secret.
+ * A live webhook does not mark an order paid, refunded, or transferred.
  */
 export async function POST(req: NextRequest) {
-  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
-  if (!webhookSecret) {
-    return NextResponse.json({ error: "Webhook not configured" }, { status: 503 });
+  if (!paymentSimulationEnabled()) {
+    return NextResponse.json({ received: true, applied: false }, { status: 200 });
   }
-
-  let stripe: Stripe;
+  const secret = process.env.MIAHA_PAYMENT_SIM_SECRET || "";
+  if (!secret) return NextResponse.json({ error: "Webhook not configured" }, { status: 503 });
+  const provided = req.headers.get("x-sim-signature") ?? "";
+  const body = await req.text();
+  const expected = createHmac("sha256", secret).update(body).digest("hex");
+  const left = Buffer.from(provided);
+  const right = Buffer.from(expected);
+  if (left.length === 0 || left.length !== right.length || !timingSafeEqual(left, right)) {
+    return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
+  }
+  const event = JSON.parse(body) as {
+    id?: string;
+    type?: string;
+    orderId?: string;
+    result?: "won" | "lost";
+    mode?: "success" | "timeout" | "decline" | "crash" | "lookup_timeout" | "lookup_miss";
+  };
+  if (!event.id || !event.type || !event.orderId) {
+    return NextResponse.json({ error: "Invalid event" }, { status: 400 });
+  }
+  const ledger = paymentLedger();
+  const token = randomUUID();
+  const claim = await ledger.claimEvent(event.id, token).catch((error) => error);
+  if (claim instanceof Error) return paymentFailure(claim);
+  if (claim === "duplicate") return NextResponse.json({ received: true, duplicate: true, state: "completed" });
+  if (claim === "busy") return NextResponse.json({ error: "Event is already being processed", code: "busy", state: "processing" }, { status: 409 });
   try {
-    stripe = getStripe();
-  } catch (error) {
-    return NextResponse.json({ error: stripeUnavailableMessage(error) }, { status: 503 });
-  }
-
-  const signature = req.headers.get("stripe-signature");
-  if (!signature) {
-    return NextResponse.json({ error: "Missing stripe signature" }, { status: 400 });
-  }
-
-  let event: Stripe.Event;
-  try {
-    event = stripe.webhooks.constructEvent(await req.text(), signature, webhookSecret);
-  } catch (error) {
-    return NextResponse.json(
-      { error: `Invalid signature: ${error instanceof Error ? error.message : "rejected"}` },
-      { status: 400 }
-    );
-  }
-
-  switch (event.type) {
-    case "checkout.session.completed": {
-      const session = event.data.object as Stripe.Checkout.Session;
-      if (session.payment_status !== "paid") break;
-      const orderId = session.metadata?.orderId;
-      if (!orderId) break;
-      const paymentIntentId =
-        typeof session.payment_intent === "string" ? session.payment_intent : undefined;
-      const order = await getOrderById(orderId);
-      if (!order || order.status === "refunded" || order.status === "disputed") break;
-      if (order.status === "pending") {
-        await markOrder(orderId, { status: "paid", paymentIntentId });
-      } else if (paymentIntentId && !order.paymentIntentId) {
-        await markOrder(orderId, { paymentIntentId });
-      }
-      break;
+    if (event.type === "payment_intent.succeeded") {
+      const order = await ledger.capture(event.orderId, { mode: event.mode });
+      await ledger.finishEvent(event.id, token, "completed");
+      return NextResponse.json({ received: true, payment: order.payment, state: "completed" });
     }
-    case "payment_intent.payment_failed": {
-      const intent = event.data.object as Stripe.PaymentIntent;
-      const orderId = await orderIdForPayment(intent.id, intent.metadata?.orderId);
-      if (!orderId) break;
-      const order = await getOrderById(orderId);
-      if (!order || order.status !== "pending") break;
-      await markOrder(orderId, {
-        paymentIntentId: intent.id,
-        paymentFailureReason: intent.last_payment_error?.message || "Card payment failed",
+    if (event.type === "payment_intent.payment_failed") {
+      const order = await ledger.get(event.orderId);
+      await ledger.finishEvent(event.id, token, "completed");
+      return NextResponse.json({ received: true, payment: order?.payment ?? "pending", ignored: order?.payment === "captured", state: "completed" });
+    }
+    if (event.type === "charge.dispute.created") {
+      const order = await ledger.openDispute(event.orderId);
+      await ledger.finishEvent(event.id, token, "completed");
+      return NextResponse.json({ received: true, dispute: order.dispute, payment: order.payment, state: "completed" });
+    }
+    if (event.type === "charge.dispute.closed") {
+      const before = await ledger.get(event.orderId);
+      const order = await ledger.closeDispute(event.orderId, event.result === "lost" ? "lost" : "won");
+      await ledger.finishEvent(event.id, token, "completed");
+      return NextResponse.json({
+        received: true,
+        dispute: order.dispute,
+        payment: order.payment,
+        unchangedPayment: before?.payment === order.payment,
+        state: "completed",
       });
-      break;
     }
-    case "charge.refunded": {
-      const charge = event.data.object as Stripe.Charge;
-      const paymentIntentId = typeof charge.payment_intent === "string" ? charge.payment_intent : undefined;
-      const orderId = await orderIdForPayment(paymentIntentId, charge.metadata?.orderId);
-      if (!orderId) break;
-      await markOrder(orderId, { status: "refunded", paymentIntentId });
-      break;
-    }
-    case "charge.dispute.created": {
-      const dispute = event.data.object as Stripe.Dispute;
-      const paymentIntentId = typeof dispute.payment_intent === "string" ? dispute.payment_intent : undefined;
-      const orderId = await orderIdForPayment(paymentIntentId, dispute.metadata?.orderId);
-      if (!orderId) break;
-      await markOrder(orderId, { status: "disputed", paymentIntentId });
-      break;
-    }
-    case "charge.dispute.closed": {
-      const dispute = event.data.object as Stripe.Dispute;
-      const paymentIntentId = typeof dispute.payment_intent === "string" ? dispute.payment_intent : undefined;
-      const orderId = await orderIdForPayment(paymentIntentId, dispute.metadata?.orderId);
-      if (!orderId) break;
-      const lost = dispute.status === "lost";
-      await markOrder(orderId, {
-        status: lost ? "refunded" : "paid",
-        paymentIntentId,
-      });
-      break;
-    }
-    default:
-      break;
+    await ledger.finishEvent(event.id, token, "completed");
+    return NextResponse.json({ received: true, ignored: true, state: "completed" });
+  } catch (error) {
+    const state = retryableFailure(error) ? "retryable" : "completed";
+    await ledger.finishEvent(event.id, token, state).catch(() => undefined);
+    const response = paymentFailure(error);
+    const body = await response.json().catch(() => ({ error: "Payment simulation is unavailable" }));
+    return NextResponse.json({ ...body, state }, { status: response.status });
   }
-
-  return NextResponse.json({ received: true });
 }

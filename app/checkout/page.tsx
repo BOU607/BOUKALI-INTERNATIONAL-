@@ -9,9 +9,10 @@ import { formatAUD } from "@/lib/currency";
 import { computeFees } from "@/lib/fees";
 
 export default function CheckoutPage() {
-  const { items, totalPrice } = useCart();
+  const { items, totalPrice, clearCart } = useCart();
   const { t } = useI18n();
   const [submitting, setSubmitting] = useState(false);
+  const [confirmation, setConfirmation] = useState<{ orderId: string; totalMinor: number; currency: string } | null>(null);
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -23,6 +24,30 @@ export default function CheckoutPage() {
     () => computeFees(totalPrice),
     [totalPrice]
   );
+
+  if (confirmation) {
+    const totalLabel = Number.isFinite(confirmation.totalMinor) ? formatAUD(confirmation.totalMinor / 100) : null;
+    return (
+      <div className="container mx-auto px-4 py-8">
+        <div className="max-w-xl card p-6 space-y-4">
+          <h1 className="font-display text-2xl font-semibold text-stone-100">Order confirmed</h1>
+          <p className="text-sm text-ink-400">
+            Your order is recorded. Payment stays pending until the payment provider reports the result.
+          </p>
+          <p className="text-sm text-stone-200">
+            Order ID <span className="font-mono text-brand-400">{confirmation.orderId}</span>
+            {totalLabel ? ` · ${totalLabel} ${confirmation.currency.toUpperCase()}` : ""}
+          </p>
+          <p className="text-sm text-ink-400">
+            Track this order with the order ID and the same email address. The tracking page shows payment status only.
+          </p>
+          <Link href="/track-order" className="btn-primary inline-block px-4 py-2">
+            Track this order
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   if (items.length === 0) {
     return (
@@ -70,7 +95,17 @@ export default function CheckoutPage() {
         return;
       }
       if (!res.ok) throw new Error(data.error || "Order failed");
-      if (data.url) window.location.href = data.url;
+      if (data.url) {
+        window.location.href = data.url;
+        return;
+      }
+      if (typeof data.orderId !== "string" || !data.orderId) throw new Error("Checkout did not return an order");
+      clearCart();
+      setConfirmation({
+        orderId: data.orderId,
+        totalMinor: Number(data.totalMinor),
+        currency: typeof data.currency === "string" ? data.currency : "aud",
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Something went wrong. Please try again.";
       alert(msg);

@@ -39,7 +39,8 @@
     ".next-rate-limit/types/**/*.ts",
     ".next-totp/types/**/*.ts",
     ".next-session/types/**/*.ts",
-    ".next-rollback/types/**/*.ts"
+    ".next-rollback/types/**/*.ts",
+    ".next-payment/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

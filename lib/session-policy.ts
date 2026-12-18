@@ -136,9 +136,14 @@ export function protectedApiAccess(path: string, method: string): "admin" | "sel
   }
   if (path === "/api/products/create" || path === "/api/jobs/create" || path === "/api/services/create") return "admin";
   if (path === "/api/orders" || path.startsWith("/api/orders/")) {
-    // Customer email confirmation and the cron secret stay on these handlers.
-    // Session enforcement must not replace those checks or leave the mutation open.
-    if (path.endsWith("/confirm-received") || path.endsWith("/release-due")) return null;
+    // Receipt codes and the cron secret stay on these handlers.
+    // Email plus an order id is not an administrator session.
+    if (
+      path.endsWith("/confirm-received")
+      || path.endsWith("/receipt-code")
+      || path.endsWith("/access-code")
+      || path.endsWith("/release-due")
+    ) return null;
     return "admin";
   }
   if (path === "/api/payouts/release-due") return null;
