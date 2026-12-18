@@ -26,7 +26,7 @@ export const authOptions: NextAuthOptions = {
       },
       async authorize(credentials, req) {
         const email = process.env.ADMIN_EMAIL?.trim();
-        let factor: { generation: number | null; amr: "pwd" | "pwd+otp" | "pwd+recovery" } | null = null;
+        const issued: { current: { generation: number | null; amr: "pwd" | "pwd+otp" | "pwd+recovery" } | null } = { current: null };
         const accepted = await consumeAdminLoginAttempt({
           submittedEmail: credentials?.email,
           submittedPassword: credentials?.password,
@@ -40,18 +40,18 @@ export const authOptions: NextAuthOptions = {
           finish: async () => {
             const result = await consumeAdminSecondFactor(credentials?.code);
             if (!result.ok) return false;
-            factor = { generation: result.generation, amr: result.amr };
+            issued.current = { generation: result.generation, amr: result.amr };
             return true;
           },
         });
-        if (!accepted || !email || !factor) return null;
+        if (!accepted || !email || !issued.current) return null;
         return {
           id: "1",
           email,
           name: "Admin",
           role: "admin" as const,
-          mfaEpoch: factor.generation ?? undefined,
-          amr: factor.amr,
+          mfaEpoch: issued.current.generation ?? undefined,
+          amr: issued.current.amr,
         };
       },
     }),

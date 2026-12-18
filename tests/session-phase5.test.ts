@@ -21,8 +21,8 @@ describe("role cookie lifetime", () => {
   });
 
   it("rewrites every issued chunk to the role absolute lifetime", async () => {
-    const now = nowSeconds();
-    const loginAt = now - 10;
+    const absolute = 8 * 60 * 60;
+    const loginAt = nowSeconds() - 10;
     const value = await encode({
       token: { role: "admin", loginAt, lastActive: loginAt, sid: "sid-admin" },
       secret,
@@ -33,11 +33,21 @@ describe("role cookie lifetime", () => {
     for (const piece of pieces) headers.append("set-cookie", `${piece.name}=${piece.value}; Path=/; HttpOnly; Max-Age=86400`);
     headers.append("set-cookie", "next-auth.csrf-token=csrf; Path=/; Max-Age=3600");
     const response = new Response("ok", { headers });
+    const before = nowSeconds();
     const capped = await capSessionCookieHeaders(response, env);
+    const after = nowSeconds();
     const cookies = capped.headers.getSetCookie();
     const session = cookies.filter((cookie) => cookie.startsWith("next-auth.session-token"));
-    const expected = String(8 * 60 * 60 - 10);
-    assert.ok(session.some((cookie) => cookie.includes(`Max-Age=${expected}`)));
+    const issued = session.filter((cookie) => /session-token(?:\.\d+)?=[^;]/.test(cookie));
+    const ages = issued.map((cookie) => Number(/Max-Age=(\d+)/.exec(cookie)?.[1]));
+    const allowed = new Set<number>();
+    for (let instant = before; instant <= after; instant += 1) allowed.add(loginAt + absolute - instant);
+    assert.equal(issued.length, pieces.length);
+    assert.equal(ages.length, issued.length);
+    assert.equal(new Set(ages).size, 1);
+    assert.ok(allowed.has(ages[0]));
+    assert.ok(ages[0] <= absolute - 10);
+    assert.ok(ages[0] < absolute);
     assert.equal(session.some((cookie) => cookie.includes("Max-Age=86400")), false);
     assert.ok(cookies.some((cookie) => cookie.startsWith("next-auth.csrf-token=") && cookie.includes("Max-Age=3600")));
     assert.equal(await capped.text(), "ok");

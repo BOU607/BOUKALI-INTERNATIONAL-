@@ -429,7 +429,7 @@ export function authenticatorSecret(): Secret {
   return new Secret({ size: 20 });
 }
 
-export function totpFor(secret: Secret, account: string): TOTP {
+export function totpFor(secret: Secret, account = "administrator"): TOTP {
   return new TOTP({
     issuer: "Miaha Market",
     label: account,
