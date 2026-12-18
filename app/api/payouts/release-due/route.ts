@@ -4,16 +4,12 @@ import { prisma } from "@/lib/prisma";
 import { getSellerById } from "@/lib/sellers-persist";
 import { addPayoutReleaseRun } from "@/lib/payout-release-runs";
 import { getStripe, sellerTransferBlockReason, stripeUnavailableMessage } from "@/lib/stripe-server";
+import { cronRequestAuthorized } from "@/lib/cron-auth";
 
 const defaultReleaseDays = Number(process.env.PAYOUT_AUTO_RELEASE_DAYS || "14");
 
 function isAuthorized(req: NextRequest): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return false;
-  const fromHeader = req.headers.get("x-cron-secret");
-  if (fromHeader === secret) return true;
-  const auth = req.headers.get("authorization") || "";
-  return auth === `Bearer ${secret}`;
+  return cronRequestAuthorized(req.headers, process.env.CRON_SECRET);
 }
 
 /**

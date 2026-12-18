@@ -6,6 +6,7 @@ import { computeSellerTransferAmountsMinor, toMinor } from "@/lib/fees-minor";
 import { prisma } from "@/lib/prisma";
 import { notifySellerPayoutReleased } from "@/lib/notify-seller";
 import { getStripe, sellerTransferBlockReason, stripeUnavailableMessage } from "@/lib/stripe-server";
+import { customerEmailMatches } from "@/lib/customer-confirm-auth";
 
 const DEFAULT_CURRENCY = "aud";
 
@@ -36,13 +37,6 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  let stripe: Stripe;
-  try {
-    stripe = getStripe();
-  } catch (error) {
-    return NextResponse.json({ error: stripeUnavailableMessage(error) }, { status: 503 });
-  }
-
   const { id } = await params;
   const orderId = String(id ?? "").trim();
   if (!orderId) return NextResponse.json({ error: "Invalid order id" }, { status: 400 });
@@ -54,9 +48,16 @@ export async function POST(
   const order = await getOrderById(orderId);
   if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
 
-  if ((order.customer?.email ?? "").trim().toLowerCase() !== email) {
+  if (!customerEmailMatches(email, order.customer?.email ?? "")) {
     // Avoid leaking order existence.
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
+  }
+
+  let stripe: Stripe;
+  try {
+    stripe = getStripe();
+  } catch (error) {
+    return NextResponse.json({ error: stripeUnavailableMessage(error) }, { status: 503 });
   }
 
   if (order.status === "refunded") {

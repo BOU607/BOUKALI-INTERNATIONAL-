@@ -10,6 +10,7 @@ node_modules
 .next-release
 .next-rate-limit
 .next-totp
+.next-session
 out
 dist
 build

@@ -23,6 +23,7 @@
  */
 import { createInterface } from "readline";
 import { createRequire } from "module";
+import { retireAdministratorSessions } from "../lib/session-access.ts";
 import {
   activateAdminTotp,
   authenticatorSecret,
@@ -161,10 +162,16 @@ async function main() {
       recoveryCodes,
     });
     if (!result.ok) fail("Replacement was not written. The previous authenticator is unchanged.");
+    if (!(await retireAdministratorSessions())) {
+      fail("Authenticator was saved, but existing sessions could not be revoked. Retry after the session registry recovers.");
+    }
     process.stdout.write(`Replaced authentication epoch ${result.generation}. Previous administrator sessions are no longer valid.\n`);
   } else {
     const result = await activateAdminTotp({ redis, secret, code, recoveryCodes });
     if (!result.ok) fail(recover ? "Recovery was not written." : "Enrollment was not written.");
+    if (!(await retireAdministratorSessions())) {
+      fail("Authenticator was saved, but existing sessions could not be revoked. Retry after the session registry recovers.");
+    }
     process.stdout.write(`${recover ? "Recovered" : "Activated"} authentication epoch ${result.generation}. Previous administrator sessions are no longer valid.\n`);
   }
   process.exit(0);

@@ -1,8 +1,8 @@
 import { randomUUID } from "crypto";
 import { mkdir, readFile, rename, writeFile } from "fs/promises";
 import { dirname, join } from "path";
-import { getAtomicRedis, hasAnyRedisConfig, type RedisLike } from "./redis-client";
-import { nowSeconds, type SessionRole } from "./session-policy";
+import { getKvCreds } from "./kv-creds";
+import { nowSeconds, sessionEnforced, type SessionRole } from "./session-policy";
 
 export type SessionRecord = {
   sid: string;
@@ -24,14 +24,22 @@ export type SessionSnapshot = {
   record: SessionRecord | null;
   generation: string | null;
   retired: boolean;
+  /** Missing or corrupt account generation. Callers must not recreate it from the session record. */
+  generationState: "ok" | "bad";
 };
 
 export type SessionStore = {
   register(input: NewSession): Promise<SessionRecord>;
   load(sid: string): Promise<SessionSnapshot>;
+  /** Read-only proof that the record is still live. Does not change TTL, expiry, or lastActive. */
+  confirmActive(sid: string): Promise<{ ok: true; expiresAt: number } | { ok: false }>;
   revokeSid(sid: string): Promise<void>;
   bumpGeneration(accountId: string): Promise<string>;
   retireAdminVersion(version: string): Promise<void>;
+};
+
+type RedisLike = {
+  eval(script: string, keys: string[], args: string[]): Promise<unknown>;
 };
 
 const SESSION_PREFIX = "miaha:session:";
@@ -43,9 +51,14 @@ if redis.call('EXISTS', KEYS[2]) == 1 then
   return redis.error_reply('exists')
 end
 local gen = redis.call('GET', KEYS[1])
-if not gen then
+if gen == false then
   gen = ARGV[2]
+  if type(gen) ~= 'string' or #gen < 16 then
+    return redis.error_reply('corrupt')
+  end
   redis.call('SET', KEYS[1], gen)
+elseif type(gen) ~= 'string' or #gen < 16 then
+  return redis.error_reply('corrupt')
 end
 local obj = cjson.decode(ARGV[1])
 obj['generation'] = gen
@@ -67,12 +80,13 @@ if tonumber(obj['revokedAt']) ~= 0 then
   return 1
 end
 obj['revokedAt'] = tonumber(ARGV[1])
-local ttl = redis.call('TTL', KEYS[1])
-if ttl < 1 then
+-- Redis TTL rounds to the nearest second. Writing that value with EX can move the deadline later.
+local remaining = redis.call('PTTL', KEYS[1])
+if remaining < 1 then
   redis.call('DEL', KEYS[1])
   return 0
 end
-redis.call('SET', KEYS[1], cjson.encode(obj), 'EX', ttl)
+redis.call('SET', KEYS[1], cjson.encode(obj), 'PX', remaining)
 return 1
 `;
 
@@ -84,20 +98,54 @@ return ARGV[1]
 const LOAD_SCRIPT = `
 local raw = redis.call('GET', KEYS[1])
 if not raw then
-  return cjson.encode({ generation = '', retired = 0 })
+  return cjson.encode({ generation = '', retired = 0, generationState = 'ok' })
 end
-local obj = cjson.decode(raw)
+local ok, obj = pcall(cjson.decode, raw)
+if not ok or type(obj) ~= 'table' then
+  return cjson.encode({ generation = '', retired = 0, generationState = 'bad' })
+end
 local now = tonumber(ARGV[1])
 if now >= tonumber(obj['expiresAt']) then
   redis.call('DEL', KEYS[1])
-  return cjson.encode({ generation = '', retired = 0 })
+  return cjson.encode({ generation = '', retired = 0, generationState = 'ok' })
 end
 local gen = redis.call('GET', ARGV[2] .. obj['accountId'])
+local state = 'ok'
+if type(gen) ~= 'string' or #gen < 16 then
+  state = 'bad'
+  gen = ''
+end
 local retired = 0
 if obj['credentialVersion'] and obj['credentialVersion'] ~= cjson.null and obj['credentialVersion'] ~= '' then
   retired = redis.call('SISMEMBER', KEYS[2], obj['credentialVersion'])
 end
-return cjson.encode({ record = obj, generation = gen or '', retired = retired })
+return cjson.encode({ record = obj, generation = gen, retired = retired, generationState = state })
+`;
+
+const CONFIRM_SCRIPT = `
+local raw = redis.call('GET', KEYS[1])
+if not raw then
+  return 0
+end
+local ok, obj = pcall(cjson.decode, raw)
+if not ok or type(obj) ~= 'table' then
+  return 0
+end
+local now = tonumber(ARGV[1])
+if tonumber(obj['revokedAt']) ~= 0 or now >= tonumber(obj['expiresAt']) then
+  return 0
+end
+local ttl = redis.call('TTL', KEYS[1])
+local gen = redis.call('GET', ARGV[2] .. obj['accountId'])
+if type(gen) ~= 'string' or gen ~= obj['generation'] then
+  return 0
+end
+if obj['credentialVersion'] and obj['credentialVersion'] ~= cjson.null and obj['credentialVersion'] ~= '' then
+  if redis.call('SISMEMBER', KEYS[2], obj['credentialVersion']) == 1 then
+    return 0
+  end
+end
+return cjson.encode({ expiresAt = tonumber(obj['expiresAt']), ttl = ttl })
 `;
 
 const RETIRE_SCRIPT = `
@@ -134,9 +182,11 @@ export function createFileSessionStore(filePath: string, now: () => number = now
       return locked((db) => {
         if (input.expiresAt <= now()) throw new Error("SessionExpired");
         let generation = db.accounts[input.accountId];
-        if (!generation) {
+        if (generation === undefined) {
           generation = randomUUID();
           db.accounts[input.accountId] = generation;
+        } else if (!isGeneration(generation)) {
+          throw new Error("SessionStoreUnavailable");
         }
         if (db.sessions.some((item) => item.sid === input.sid)) throw new Error("SessionExpired");
         const record: SessionRecord = { ...input, generation };
@@ -145,13 +195,17 @@ export function createFileSessionStore(filePath: string, now: () => number = now
       });
     },
     load(sid) {
+      return locked((db) => snapshotFromFile(db, sid));
+    },
+    confirmActive(sid) {
       return locked((db) => {
-        const record = db.sessions.find((item) => item.sid === sid) ?? null;
-        return {
-          record,
-          generation: record ? db.accounts[record.accountId] ?? null : null,
-          retired: Boolean(record?.credentialVersion && db.retiredAdminVersions.includes(record.credentialVersion)),
-        };
+        const snapshot = snapshotFromFile(db, sid);
+        const record = snapshot.record;
+        if (!record || snapshot.generationState === "bad" || snapshot.retired) return { ok: false as const };
+        if (record.revokedAt !== 0 || record.expiresAt <= now() || record.generation !== snapshot.generation) {
+          return { ok: false as const };
+        }
+        return { ok: true as const, expiresAt: record.expiresAt };
       });
     },
     revokeSid(sid) {
@@ -199,6 +253,14 @@ export function createRedisSessionStore(redis: RedisLike, now: () => number = no
       const raw = await call(LOAD_SCRIPT, [SESSION_PREFIX + sid, RETIRED_KEY], [String(now()), GENERATION_PREFIX]);
       return parseSnapshot(raw);
     },
+    async confirmActive(sid) {
+      const raw = await call(CONFIRM_SCRIPT, [SESSION_PREFIX + sid, RETIRED_KEY], [String(now()), GENERATION_PREFIX]);
+      if (raw === 0 || raw === "0") return { ok: false };
+      const body = typeof raw === "string" ? JSON.parse(raw) as { expiresAt?: unknown } : null;
+      const expiresAt = typeof body?.expiresAt === "number" ? body.expiresAt : Number(body?.expiresAt);
+      if (!Number.isFinite(expiresAt)) return { ok: false };
+      return { ok: true, expiresAt };
+    },
     async revokeSid(sid) {
       await call(REVOKE_SCRIPT, [SESSION_PREFIX + sid], [String(now())]);
     },
@@ -231,14 +293,59 @@ export function getSessionStore(): Promise<SessionStore> {
 }
 
 async function openSessionStore(): Promise<SessionStore> {
-  if (hasAnyRedisConfig()) {
-    const redis = await getAtomicRedis();
-    if (!redis) throw new Error("SessionStoreUnavailable");
-    return createRedisSessionStore(redis);
+  const redis = await openSessionRedis(process.env);
+  if (redis) return createRedisSessionStore(redis);
+  if (sessionEnforced(process.env) || process.env.NODE_ENV === "production" || process.env.VERCEL === "1") {
+    throw new Error("SessionStoreUnavailable");
   }
-  if (process.env.NODE_ENV === "production") throw new Error("SessionStoreUnavailable");
   const dir = process.env.MIAHA_DATA_DIR?.trim() || join(process.cwd(), "data");
   return createFileSessionStore(join(dir, "sessions.json"));
+}
+
+let sessionTcp: import("ioredis").default | null = null;
+let sessionTcpUrl = "";
+
+/** Session registry connection. This is not the catalog client, so a registry timeout does not close catalog commands. */
+export async function openSessionRedis(env: Record<string, string | undefined>): Promise<RedisLike | null> {
+  const dedicated = env.SESSION_REDIS_URL?.trim().replace(/^["']|["']$/g, "") ?? "";
+  const shared = (env.KV_REDIS_URL || env.REDIS_URL || env.kv_REDIS_URL || "").trim().replace(/^["']|["']$/g, "");
+  const tcp = dedicated || shared;
+  if (tcp.startsWith("redis://") || tcp.startsWith("rediss://")) {
+    if (!sessionTcp || sessionTcpUrl !== tcp) {
+      const { default: IORedis } = await import("ioredis");
+      sessionTcpUrl = tcp;
+      sessionTcp = new IORedis(tcp, {
+        maxRetriesPerRequest: 1,
+        connectTimeout: 2_000,
+        commandTimeout: 2_000,
+        retryStrategy(times) {
+          return times > 2 ? null : 100;
+        },
+      });
+      sessionTcp.on("error", () => undefined);
+    }
+    const client = sessionTcp;
+    return {
+      eval(script, keys, args) {
+        return client.eval(script, keys.length, ...keys, ...args);
+      },
+    };
+  }
+  if (dedicated) return null;
+  const rest = getKvCreds();
+  if (!rest) return null;
+  const { createClient } = await import("@vercel/kv");
+  const client = createClient({ url: rest.url, token: rest.token, cache: "no-store", enableAutoPipelining: false });
+  return {
+    eval(script, keys, args) {
+      return client.eval(script, keys, args);
+    },
+  };
+}
+
+export function resetSessionRedisForTests(): void {
+  sessionTcp = null;
+  sessionTcpUrl = "";
 }
 
 export async function registerSession(input: NewSession): Promise<SessionRecord> {
@@ -247,6 +354,14 @@ export async function registerSession(input: NewSession): Promise<SessionRecord>
 
 export async function revokeSession(sid: string): Promise<void> {
   await (await getSessionStore()).revokeSid(sid);
+}
+
+export async function confirmSessionActivity(sid: string): Promise<{ ok: true; expiresAt: number } | { ok: false }> {
+  try {
+    return await (await getSessionStore()).confirmActive(sid);
+  } catch {
+    return { ok: false };
+  }
 }
 
 export async function bumpAccountGeneration(accountId: string): Promise<string> {
@@ -290,13 +405,38 @@ function normalizeDb(value: unknown): FileDatabase {
   return { accounts, retiredAdminVersions: retired, sessions };
 }
 
+function snapshotFromFile(db: FileDatabase, sid: string): SessionSnapshot {
+  const record = db.sessions.find((item) => item.sid === sid) ?? null;
+  if (!record) return { record: null, generation: null, retired: false, generationState: "ok" };
+  const stored = db.accounts[record.accountId];
+  const generation = isGeneration(stored) ? stored : null;
+  return {
+    record,
+    generation,
+    retired: Boolean(record.credentialVersion && db.retiredAdminVersions.includes(record.credentialVersion)),
+    generationState: generation ? "ok" : "bad",
+  };
+}
+
+function isGeneration(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9-]{16,80}$/.test(value);
+}
+
 function parseSnapshot(value: unknown): SessionSnapshot {
   const body = typeof value === "string" ? JSON.parse(value) as unknown : value;
   if (!body || typeof body !== "object") throw new Error("SessionStoreUnavailable");
-  const parsed = body as { record?: unknown; generation?: unknown; retired?: unknown };
+  const parsed = body as { record?: unknown; generation?: unknown; retired?: unknown; generationState?: unknown };
+  if (parsed.generationState === "bad") {
+    return { record: isSessionRecord(parsed.record) ? parsed.record : null, generation: null, retired: false, generationState: "bad" };
+  }
   const record = isSessionRecord(parsed.record) ? parsed.record : null;
-  const generation = typeof parsed.generation === "string" && parsed.generation ? parsed.generation : null;
-  return { record, generation, retired: parsed.retired === 1 || parsed.retired === true };
+  const generation = isGeneration(parsed.generation) ? parsed.generation : null;
+  return {
+    record,
+    generation,
+    retired: parsed.retired === 1 || parsed.retired === true,
+    generationState: record && !generation ? "bad" : "ok",
+  };
 }
 
 function isSessionRecord(value: unknown): value is SessionRecord {

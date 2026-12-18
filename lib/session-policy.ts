@@ -1,18 +1,20 @@
 /**
  * Session lifetime policy.
  *
- * Production (NODE_ENV=production) keeps the existing 24-hour NextAuth lifetime.
+ * Production and Vercel always enforce the role limits below. Removing a session
+ * environment variable cannot turn that enforcement off. The safe rollback build
+ * is one that still contains this production branch.
  * Test durations are ignored in production, even if the test variables are set.
- * Development uses the same 24-hour lifetime unless an explicit mode is set:
- * - MIAHA_SESSION_LIMITS=normal selects the approved role limits.
+ * Development uses the legacy 24-hour lifetime unless an explicit mode is set:
+ * - MIAHA_SESSION_LIMITS=normal selects the production role limits.
  * - MIAHA_SESSION_TEST=1 selects the short isolated-test window.
  */
 
 export const LEGACY_ABSOLUTE_SECONDS = 24 * 60 * 60;
 
 export const NORMAL_LIMITS = {
-  admin: { absoluteSeconds: 60 * 60, idleSeconds: 15 * 60 },
-  seller: { absoluteSeconds: 8 * 60 * 60, idleSeconds: 30 * 60 },
+  admin: { absoluteSeconds: 8 * 60 * 60, idleSeconds: 15 * 60 },
+  seller: { absoluteSeconds: 24 * 60 * 60, idleSeconds: 30 * 60 },
 } as const;
 
 export type SessionRole = "admin" | "seller";
@@ -40,31 +42,63 @@ export function nowSeconds(date = Date.now()): number {
 }
 
 export function policySource(env: Env): SessionLimits["source"] {
-  if (env.NODE_ENV === "production") return "production";
-  if (env.MIAHA_SESSION_TEST === "1" && testLimits(env)) return "test";
+  if (env.NODE_ENV === "production" || env.VERCEL === "1") return "production";
+  if (env.MIAHA_SESSION_TEST === "1" && testLimits(env, "admin") && testLimits(env, "seller")) return "test";
   if (env.MIAHA_SESSION_LIMITS === "normal") return "normal";
   return "legacy";
 }
 
+/** Production enforcement has no off switch. Development stays legacy until a mode is selected. */
 export function sessionEnforced(env: Env): boolean {
   const source = policySource(env);
-  return source === "normal" || source === "test";
+  return source === "production" || source === "normal" || source === "test";
 }
 
 export function limitsForRole(role: SessionRole, env: Env): SessionLimits {
   const source = policySource(env);
-  if (source === "normal") return { ...NORMAL_LIMITS[role], source };
+  if (source === "production" || source === "normal") return { ...NORMAL_LIMITS[role], source };
   if (source === "test") {
-    const test = testLimits(env)!;
+    const test = testLimits(env, role)!;
     return { ...test, source };
   }
   return { absoluteSeconds: LEGACY_ABSOLUTE_SECONDS, idleSeconds: LEGACY_ABSOLUTE_SECONDS, source };
 }
 
+/** A background prefetch must not move lastActive or rewrite the session cookie. */
+export function requestExtendsActivity(headers: { get(name: string): string | null }): boolean {
+  if (headers.get("next-router-prefetch") === "1") return false;
+  if ((headers.get("purpose") || "").toLowerCase() === "prefetch") return false;
+  if ((headers.get("sec-purpose") || "").toLowerCase().includes("prefetch")) return false;
+  return true;
+}
+
+/**
+ * Requests that must not issue or replace a session cookie.
+ * Next removes Next-Router-Prefetch before edge middleware runs, so the Node response
+ * guard has to see that header on the original request as well.
+ */
+export function backgroundSessionRequest(input: {
+  url?: string;
+  method?: string;
+  headers: { get(name: string): string | null };
+}): boolean {
+  if (!requestExtendsActivity(input.headers)) return true;
+  const method = (input.method ?? "GET").toUpperCase();
+  const path = (input.url ?? "").split("?")[0];
+  return method === "GET" && (path === "/api/auth/session" || path.endsWith("/api/auth/session"));
+}
+
 /** Short window used only by the isolated development server. Idle must be observable before absolute expiry. */
-function testLimits(env: Env): { absoluteSeconds: number; idleSeconds: number } | null {
-  const absolute = Number(env.MIAHA_SESSION_ABSOLUTE_SECONDS);
-  const idle = Number(env.MIAHA_SESSION_IDLE_SECONDS);
+function testLimits(env: Env, role: SessionRole): { absoluteSeconds: number; idleSeconds: number } | null {
+  const specificIdle = Number(env[`MIAHA_SESSION_${role.toUpperCase()}_IDLE_SECONDS`]);
+  const specificAbsolute = Number(env[`MIAHA_SESSION_${role.toUpperCase()}_ABSOLUTE_SECONDS`]);
+  if (Number.isInteger(specificIdle) && Number.isInteger(specificAbsolute)) {
+    return acceptedWindow(specificIdle, specificAbsolute);
+  }
+  return acceptedWindow(Number(env.MIAHA_SESSION_IDLE_SECONDS), Number(env.MIAHA_SESSION_ABSOLUTE_SECONDS));
+}
+
+function acceptedWindow(idle: number, absolute: number): { absoluteSeconds: number; idleSeconds: number } | null {
   if (!Number.isInteger(absolute) || !Number.isInteger(idle)) return null;
   if (idle < 16 || idle > 300) return null;
   if (absolute < idle + 15 || absolute > 3600) return null;
@@ -102,9 +136,12 @@ export function protectedApiAccess(path: string, method: string): "admin" | "sel
   }
   if (path === "/api/products/create" || path === "/api/jobs/create" || path === "/api/services/create") return "admin";
   if (path === "/api/orders" || path.startsWith("/api/orders/")) {
+    // Customer email confirmation and the cron secret stay on these handlers.
+    // Session enforcement must not replace those checks or leave the mutation open.
     if (path.endsWith("/confirm-received") || path.endsWith("/release-due")) return null;
     return "admin";
   }
+  if (path === "/api/payouts/release-due") return null;
   if ((verb === "PUT" || verb === "PATCH" || verb === "DELETE") && /^\/api\/products\/[^/]+$/.test(path)) {
     return "either";
   }

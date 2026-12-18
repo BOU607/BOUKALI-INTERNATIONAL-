@@ -52,12 +52,31 @@ describe("confidential cache headers", () => {
     assert.equal(decideConfidentialApply({ ...live, watchStatus: 200, watchOk: true }), "apply");
     assert.equal(decideConfidentialApply({ ...live, currentGeneration: 3, watchStatus: 200, watchOk: true }), "discard");
     assert.equal(decideConfidentialApply({ ...live, terminated: true, watchStatus: 200, watchOk: true }), "discard");
+    assert.equal(decideConfidentialApply({
+      requestGeneration: 4,
+      currentGeneration: 4,
+      terminated: true,
+      concealed: false,
+      watchStatus: 200,
+      watchOk: true,
+    }), "discard");
     assert.equal(decideConfidentialApply({ ...live, concealed: true, watchStatus: 200, watchOk: true }), "discard");
     assert.equal(decideConfidentialApply({ ...live, watchStatus: 200, watchOk: false }), "discard");
     assert.equal(decideConfidentialApply({ ...live, watchStatus: null, watchOk: null }), "discard");
     assert.equal(decideConfidentialApply({ ...live, watchStatus: 500, watchOk: true }), "discard");
     assert.equal(confidentialApplyBlocked(live), false);
     assert.equal(confidentialApplyBlocked({ ...live, currentGeneration: 3 }), true);
+  });
+
+  it("discards a delayed confidential response that arrives after session termination", () => {
+    assert.equal(decideConfidentialApply({
+      requestGeneration: 4,
+      currentGeneration: 4,
+      terminated: true,
+      concealed: false,
+      watchStatus: 200,
+      watchOk: true,
+    }), "discard");
   });
 
   it("reviews successful protected seller and administrator responses only", () => {

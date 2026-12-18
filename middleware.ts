@@ -3,8 +3,8 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { contentSecurityPolicy, createNonce, developmentContentSecurityPolicy } from "@/lib/csp";
 import { applyConfidentialCacheHeaders, isConfidentialRequest } from "@/lib/confidential-cache";
-import { assessSession, nowSeconds, protectedApiAccess, sessionEnforced } from "@/lib/session-policy";
-import { issueActivityCookie, sessionCookieOptions } from "@/lib/session-cookie";
+import { assessSession, nowSeconds, protectedApiAccess, requestExtendsActivity, sessionEnforced } from "@/lib/session-policy";
+import { issueActivityCookie, sessionCookieOptions, staleSessionCookieNames } from "@/lib/session-cookie";
 import { adminMfaAllows, interpretAdminMfaResponse, type AdminMfaSnapshot } from "@/lib/admin-mfa-decision";
 import { adminMfaNonce, adminMfaProofMatches } from "@/lib/admin-mfa-proof";
 
@@ -115,10 +115,42 @@ async function administratorAccepted(req: NextRequest, token: JWT): Promise<bool
   return adminMfaAllows(token.role, token.mfaEpoch, await adminMfaSnapshot(req));
 }
 
-async function touchActivity(res: NextResponse, token: JWT, secret: string): Promise<NextResponse> {
-  const issued = await issueActivityCookie(token, nowSeconds(), secret, process.env);
-  if (!issued) return res;
-  res.cookies.set(issued.name, issued.value, sessionCookieOptions(process.env, issued.maxAge));
+async function confirmedExpiry(req: NextRequest): Promise<number | null> {
+  try {
+    const url = new URL("/api/internal/session-check", req.url);
+    url.searchParams.set("activity", "1");
+    const res = await fetch(url, {
+      method: "GET",
+      headers: { cookie: req.headers.get("cookie") ?? "" },
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const body = (await res.json().catch(() => null)) as { ok?: boolean; expiresAt?: unknown } | null;
+    return body?.ok === true && typeof body.expiresAt === "number" ? body.expiresAt : null;
+  } catch {
+    return null;
+  }
+}
+
+async function touchActivity(
+  req: NextRequest,
+  res: NextResponse,
+  token: JWT,
+  secret: string,
+  deny: () => NextResponse
+): Promise<NextResponse> {
+  if (!requestExtendsActivity(req.headers)) return res;
+  const expiresAt = await confirmedExpiry(req);
+  if (expiresAt === null) return deny();
+  const issued = await issueActivityCookie(token, nowSeconds(), secret, process.env, expiresAt);
+  if (!issued) return deny();
+  const options = sessionCookieOptions(process.env, issued.maxAge);
+  for (const name of staleSessionCookieNames(req.headers.get("cookie") ?? "", issued.pieces.map((piece) => piece.name), process.env)) {
+    res.cookies.set(name, "", { ...options, maxAge: 0 });
+  }
+  for (const piece of issued.pieces) {
+    res.cookies.set(piece.name, piece.value, options);
+  }
   return res;
 }
 
@@ -148,7 +180,7 @@ export async function middleware(req: NextRequest) {
       if (!visitVerdict.ok || !(await registryAllows(req))) return apiDenied();
       if (token.role !== "admin") return apiForbidden();
       if (!(await administratorAccepted(req, token))) return apiDenied();
-      return touchActivity(next(), token, secret);
+      return touchActivity(req, next(), token, secret, apiDenied);
     }
     if (apiAccess === "admin" && token.role !== "admin") return apiDenied();
     if (apiAccess === "seller" && token.role !== "seller") return apiDenied();
@@ -157,7 +189,7 @@ export async function middleware(req: NextRequest) {
     const verdict = assessSession(token, nowSeconds(), process.env);
     if (!verdict.ok) return apiDenied();
     if (!(await registryAllows(req))) return apiDenied();
-    return touchActivity(next(), token, secret);
+    return touchActivity(req, next(), token, secret, apiDenied);
   }
 
   if (!path.startsWith("/admin") && !path.startsWith("/seller")) {
@@ -203,7 +235,7 @@ export async function middleware(req: NextRequest) {
     if (!verdict.ok || !(await registryAllows(req))) {
       return redirectWithPolicy(loginRedirect(req, path.startsWith("/seller") ? "/seller/login" : "/admin/login", path));
     }
-    return touchActivity(next(), token, secret);
+    return touchActivity(req, next(), token, secret, () => redirectWithPolicy(loginRedirect(req, path.startsWith("/seller") ? "/seller/login" : "/admin/login", path)));
   }
 
   return next();

@@ -6,16 +6,12 @@ import { computeSellerTransferAmountsMinor, toMinor } from "@/lib/fees-minor";
 import { prisma } from "@/lib/prisma";
 import { notifySellerPayoutReleased } from "@/lib/notify-seller";
 import { getStripe, sellerTransferBlockReason, stripeUnavailableMessage } from "@/lib/stripe-server";
+import { cronRequestAuthorized } from "@/lib/cron-auth";
 
 const DEFAULT_CURRENCY = "aud";
 
 function isAuthorized(req: NextRequest): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return false;
-  const fromHeader = req.headers.get("x-cron-secret");
-  if (fromHeader === secret) return true;
-  const auth = req.headers.get("authorization") || "";
-  return auth === `Bearer ${secret}`;
+  return cronRequestAuthorized(req.headers, process.env.CRON_SECRET);
 }
 
 type TransferRecord = {

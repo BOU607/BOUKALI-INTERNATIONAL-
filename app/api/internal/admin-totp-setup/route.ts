@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Secret } from "otpauth";
 import { applyConfidentialCacheHeaders } from "@/lib/confidential-cache";
 import { activateAdminTotp, adminTotpSetupPermitted, canonicalRecoveryCode, readAdminMfaSnapshot, replaceAdminTotp, setupTokensMatch } from "@/lib/admin-totp";
+import { retireAdministratorSessions } from "@/lib/session-access";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -55,7 +56,11 @@ export async function POST(req: NextRequest) {
 
   if (body.action === "enroll") {
     const result = await activateAdminTotp({ secret, code: body.code, recoveryCodes });
-    return result.ok ? answered({ generation: result.generation }, 200) : answered({ error: "Conflict" }, 409);
+    if (!result.ok) return answered({ error: "Conflict" }, 409);
+    if (!(await retireAdministratorSessions())) {
+      return answered({ error: "Session registry unavailable", generation: result.generation }, 503);
+    }
+    return answered({ generation: result.generation }, 200);
   }
   if (body.action === "replace") {
     const snapshot = await readAdminMfaSnapshot();
@@ -64,7 +69,11 @@ export async function POST(req: NextRequest) {
       return answered({ error: "Conflict" }, 409);
     }
     const result = await replaceAdminTotp({ expectedGeneration, secret, code: body.code, recoveryCodes });
-    return result.ok ? answered({ generation: result.generation }, 200) : answered({ error: "Conflict" }, 409);
+    if (!result.ok) return answered({ error: "Conflict" }, 409);
+    if (!(await retireAdministratorSessions())) {
+      return answered({ error: "Session registry unavailable", generation: result.generation }, 503);
+    }
+    return answered({ generation: result.generation }, 200);
   }
   return answered({ error: "Invalid enrollment" }, 400);
 }

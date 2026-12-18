@@ -2,7 +2,7 @@ import type { JWT } from "next-auth/jwt";
 import { readAdminCredentialVersion, writeLocalAdminCredentialVersion, credentialVersionFromEnvironment, isCredentialVersion } from "./admin-credential";
 import { getSellerById } from "./sellers-persist";
 import { accountKey, bumpAccountGeneration, getSessionStore, type SessionRecord, type SessionSnapshot } from "./session-registry";
-import { assessSession, nowSeconds } from "./session-policy";
+import { assessSession, nowSeconds, sessionEnforced } from "./session-policy";
 
 type Env = Record<string, string | undefined>;
 
@@ -33,6 +33,7 @@ export async function decideSessionAccess(
     return { ok: false, reason: "unavailable" };
   }
   const record = snapshot.record;
+  if (snapshot.generationState === "bad") return { ok: false, reason: "revoked" };
   if (!record || record.revokedAt !== 0 || now >= record.expiresAt) return { ok: false, reason: "revoked" };
   if (record.role !== role || record.accountId !== accountKey(role, token.id) || record.loginAt !== token.loginAt) {
     return { ok: false, reason: "mismatch" };
@@ -55,6 +56,17 @@ export async function decideSessionAccess(
     }
   }
   return { ok: true };
+}
+
+/** Invalidate every administrator session after authenticator enrollment or replacement. */
+export async function retireAdministratorSessions(env: Env = process.env): Promise<boolean> {
+  if (!sessionEnforced(env)) return true;
+  try {
+    await bumpAccountGeneration(accountKey("admin", "1"));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function authorizeToken(token: JWT, env: Env = process.env): Promise<AccessDecision> {
