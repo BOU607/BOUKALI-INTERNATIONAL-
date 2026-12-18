@@ -1,18 +1,19 @@
 /** @type {import('next').NextConfig} */
-const ALLOWED_DIST_DIRS = new Set([".next", ".next-integration", ".next-auth-monitor", ".next-release"]);
+const ALLOWED_DIST_DIRS = new Set([".next", ".next-integration", ".next-auth-monitor", ".next-release", ".next-rate-limit"]);
 
 /**
  * Production verification uses `.next`.
  * The seller integration test sets MIAHA_DIST_DIR=.next-integration.
  * The authentication monitor uses MIAHA_DIST_DIR=.next-auth-monitor.
  * A release verification build uses MIAHA_DIST_DIR=.next-release.
+ * The administrator rate-limit monitor uses MIAHA_DIST_DIR=.next-rate-limit.
  * Neither development server can replace the production files.
  */
 function distDir() {
   const requested = (process.env.MIAHA_DIST_DIR || "").trim();
   if (!requested) return ".next";
   if (!ALLOWED_DIST_DIRS.has(requested)) {
-    throw new Error("MIAHA_DIST_DIR must be .next, .next-integration, .next-auth-monitor, or .next-release");
+    throw new Error("MIAHA_DIST_DIR must be .next, .next-integration, .next-auth-monitor, .next-release, or .next-rate-limit");
   }
   return requested;
 }

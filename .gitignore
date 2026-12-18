@@ -8,6 +8,7 @@ node_modules
 .next-integration
 .next-auth-monitor
 .next-release
+.next-rate-limit
 out
 dist
 build

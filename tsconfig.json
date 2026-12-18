@@ -34,7 +34,8 @@
     ".next/types/**/*.ts",
     ".next-integration/types/**/*.ts",
     ".next-auth-monitor/types/**/*.ts",
-    ".next-release/types/**/*.ts"
+    ".next-release/types/**/*.ts",
+    ".next-rate-limit/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
