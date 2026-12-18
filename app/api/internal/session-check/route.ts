@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { authorizeToken } from "@/lib/session-access";
 import { applyConfidentialCacheHeaders } from "@/lib/confidential-cache";
+import { isCurrentAdministrator } from "@/lib/admin-request-auth";
 import { assessSession, nowSeconds, sessionEnforced } from "@/lib/session-policy";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +29,9 @@ export async function GET(req: NextRequest) {
     if (!secret) return sessionCheckResponse(false);
     try {
       const token = await getToken({ req, secret });
-      return sessionCheckResponse(token?.role === "admin" || token?.role === "seller");
+      if (token?.role === "seller") return sessionCheckResponse(true);
+      if (token?.role === "admin") return sessionCheckResponse(await isCurrentAdministrator(token));
+      return sessionCheckResponse(false);
     } catch {
       return sessionCheckResponse(false);
     }
@@ -41,7 +44,9 @@ export async function GET(req: NextRequest) {
     const verdict = assessSession(token, nowSeconds(), process.env);
     if (!verdict.ok) return sessionCheckResponse(false);
     const access = await authorizeToken(token);
-    return sessionCheckResponse(access.ok);
+    if (!access.ok) return sessionCheckResponse(false);
+    if (token.role === "admin" && !(await isCurrentAdministrator(token))) return sessionCheckResponse(false);
+    return sessionCheckResponse(true);
   } catch {
     return sessionCheckResponse(false);
   }

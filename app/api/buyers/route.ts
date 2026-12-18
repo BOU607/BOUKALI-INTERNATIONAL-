@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
+import { isCurrentAdministrator } from "@/lib/admin-request-auth";
 import { getOrders, updateCustomerForEmail } from "@/lib/orders-persist";
 
 /** GET buyers: admin only. Unique buyers from orders, aggregated by email. */
@@ -14,7 +15,7 @@ export async function GET(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!token || token.role !== "admin") {
+  if (!(await isCurrentAdministrator(token))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -62,7 +63,7 @@ export async function PATCH(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!token || token.role !== "admin") {
+  if (!(await isCurrentAdministrator(token))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

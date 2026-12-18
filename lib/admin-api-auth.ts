@@ -1,6 +1,7 @@
 import { getServerSession } from "next-auth";
 import { NextResponse } from "next/server";
 import { administratorAccessDecision, type AccessDecision } from "./admin-api-access";
+import { isCurrentAdministrator, jwtFromRequestCookies } from "./admin-request-auth";
 import { authOptions } from "./auth";
 import { applyConfidentialCacheHeaders } from "./confidential-cache";
 
@@ -28,5 +29,8 @@ export async function requireAdministrator(): Promise<{ ok: true } | { ok: false
   }
   const decision = administratorAccessDecision(session?.user?.role, Boolean(session?.user));
   if (decision !== "allowed") return { ok: false, response: authorizationResponse(decision) };
+  if (!(await isCurrentAdministrator(await jwtFromRequestCookies()))) {
+    return { ok: false, response: authorizationResponse("unauthenticated") };
+  }
   return { ok: true };
 }

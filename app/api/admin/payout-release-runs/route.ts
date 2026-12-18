@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
+import { isCurrentAdministrator } from "@/lib/admin-request-auth";
 import { getPayoutReleaseRuns } from "@/lib/payout-release-runs";
 
 export async function GET(req: NextRequest) {
@@ -8,7 +9,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Server not configured" }, { status: 503 });
   }
   const token = await getToken({ req, secret }).catch(() => null);
-  if (!token || token.role !== "admin") {
+  if (!(await isCurrentAdministrator(token))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const runs = await getPayoutReleaseRuns();

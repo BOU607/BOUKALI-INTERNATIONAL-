@@ -5,6 +5,7 @@ import { encode, type JWT } from "next-auth/jwt";
 import { compare } from "bcryptjs";
 import { verifyAdminPassword } from "./admin-password";
 import { consumeAdminLoginAttempt } from "./admin-login-limit";
+import { consumeAdminSecondFactor, administratorEpochAllowed, readAdminMfaSnapshot } from "./admin-totp";
 import { readAdminCredentialVersion } from "./admin-credential";
 import { getSellerByEmail, getSellerById } from "./sellers-persist";
 import { authorizeToken } from "./session-access";
@@ -21,18 +22,37 @@ export const authOptions: NextAuthOptions = {
       credentials: {
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
+        code: { label: "Authenticator code", type: "text" },
       },
       async authorize(credentials, req) {
         const email = process.env.ADMIN_EMAIL?.trim();
+        let factor: { generation: number | null; amr: "pwd" | "pwd+otp" | "pwd+recovery" } | null = null;
         const accepted = await consumeAdminLoginAttempt({
           submittedEmail: credentials?.email,
           submittedPassword: credentials?.password,
           headers: req?.headers,
           env: process.env,
-          verify: verifyAdminPassword,
+          verify: async (password, env) => {
+            const snapshot = await readAdminMfaSnapshot(env);
+            if (snapshot.unavailable) return false;
+            return verifyAdminPassword(password, env);
+          },
+          finish: async () => {
+            const result = await consumeAdminSecondFactor(credentials?.code);
+            if (!result.ok) return false;
+            factor = { generation: result.generation, amr: result.amr };
+            return true;
+          },
         });
-        if (!accepted || !email) return null;
-        return { id: "1", email, name: "Admin", role: "admin" as const };
+        if (!accepted || !email || !factor) return null;
+        return {
+          id: "1",
+          email,
+          name: "Admin",
+          role: "admin" as const,
+          mfaEpoch: factor.generation ?? undefined,
+          amr: factor.amr,
+        };
       },
     }),
     CredentialsProvider({
@@ -75,6 +95,11 @@ export const authOptions: NextAuthOptions = {
       if (user) {
         token.id = user.id;
         token.role = user.role;
+        if (user.role === "admin") {
+          token.mfaEpoch = user.mfaEpoch;
+          token.amr = user.amr;
+          if (!(await administratorEpochAllowed(token))) throw new Error("SessionExpired");
+        }
         if (sessionEnforced(process.env)) {
           const role = sessionRole(user.role);
           const id = user.id?.trim();
@@ -115,6 +140,7 @@ export const authOptions: NextAuthOptions = {
         }
         return token;
       }
+      if (token.role === "admin" && !(await administratorEpochAllowed(token))) throw new Error("SessionExpired");
       if (!sessionEnforced(process.env)) return token;
       const verdict = assessSession(claimsFrom(token), nowSeconds(), process.env);
       if (!verdict.ok) throw new Error("SessionExpired");

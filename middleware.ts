@@ -5,6 +5,8 @@ import { contentSecurityPolicy, createNonce, developmentContentSecurityPolicy } 
 import { applyConfidentialCacheHeaders, isConfidentialRequest } from "@/lib/confidential-cache";
 import { assessSession, nowSeconds, protectedApiAccess, sessionEnforced } from "@/lib/session-policy";
 import { issueActivityCookie, sessionCookieOptions } from "@/lib/session-cookie";
+import { adminMfaAllows, interpretAdminMfaResponse, type AdminMfaSnapshot } from "@/lib/admin-mfa-decision";
+import { adminMfaNonce, adminMfaProofMatches } from "@/lib/admin-mfa-proof";
 
 /** One enforced policy. next.config.js no longer sends a second Content-Security-Policy. */
 function documentPolicy(): { nonce: string; policy: string } {
@@ -83,6 +85,36 @@ async function registryAllows(req: NextRequest): Promise<boolean> {
   }
 }
 
+function strictMfaEnvironment(): boolean {
+  return process.env.NODE_ENV === "production"
+    || process.env.MIAHA_TOTP_TEST === "1"
+    || process.env.ADMIN_MFA_REQUIRED === "1"
+    || Boolean(process.env.ADMIN_TOTP_KEY?.trim());
+}
+
+async function adminMfaSnapshot(req: NextRequest): Promise<AdminMfaSnapshot> {
+  const strict = strictMfaEnvironment();
+  try {
+    const nonce = adminMfaNonce();
+    const res = await fetch(new URL("/api/internal/admin-mfa", req.url), {
+      method: "GET",
+      cache: "no-store",
+      redirect: "manual",
+      headers: { "x-miaha-mfa-nonce": nonce },
+    });
+    const body = await res.json().catch(() => null);
+    const proofValid = await adminMfaProofMatches(process.env.NEXTAUTH_SECRET?.trim() ?? "", body, nonce);
+    return interpretAdminMfaResponse(res.status, body, proofValid, strict);
+  } catch {
+    return interpretAdminMfaResponse(0, null, false, strict);
+  }
+}
+
+async function administratorAccepted(req: NextRequest, token: JWT): Promise<boolean> {
+  if (token.role !== "admin") return false;
+  return adminMfaAllows(token.role, token.mfaEpoch, await adminMfaSnapshot(req));
+}
+
 async function touchActivity(res: NextResponse, token: JWT, secret: string): Promise<NextResponse> {
   const issued = await issueActivityCookie(token, nowSeconds(), secret, process.env);
   if (!issued) return res;
@@ -115,11 +147,13 @@ export async function middleware(req: NextRequest) {
       const visitVerdict = assessSession(token, nowSeconds(), process.env);
       if (!visitVerdict.ok || !(await registryAllows(req))) return apiDenied();
       if (token.role !== "admin") return apiForbidden();
+      if (!(await administratorAccepted(req, token))) return apiDenied();
       return touchActivity(next(), token, secret);
     }
     if (apiAccess === "admin" && token.role !== "admin") return apiDenied();
     if (apiAccess === "seller" && token.role !== "seller") return apiDenied();
     if (apiAccess === "either" && token.role !== "admin" && token.role !== "seller") return apiDenied();
+    if (token.role === "admin" && !(await administratorAccepted(req, token))) return apiDenied();
     const verdict = assessSession(token, nowSeconds(), process.env);
     if (!verdict.ok) return apiDenied();
     if (!(await registryAllows(req))) return apiDenied();
@@ -160,7 +194,7 @@ export async function middleware(req: NextRequest) {
     return redirectWithPolicy(loginRedirect(req, "/seller/login", path));
   }
 
-  if (path.startsWith("/admin") && token.role !== "admin") {
+  if (path.startsWith("/admin") && !(await administratorAccepted(req, token))) {
     return redirectWithPolicy(loginRedirect(req, "/admin/login", path));
   }
 
@@ -176,5 +210,5 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/internal/session-check|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/internal/session-check|api/internal/admin-mfa|api/internal/admin-totp-setup|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 };

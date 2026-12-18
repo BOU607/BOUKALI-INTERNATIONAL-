@@ -11,6 +11,7 @@ export default function AdminLoginPage() {
   const callbackUrl = searchParams.get("callbackUrl") || "/admin";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -21,6 +22,7 @@ export default function AdminLoginPage() {
     const res = await signIn("admin", {
       email,
       password,
+      code,
       redirect: false,
     });
     setLoading(false);
@@ -61,6 +63,18 @@ export default function AdminLoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="input mt-1"
+            />
+          </label>
+          <label className="block">
+            <span className="text-sm text-ink-500">Authenticator or recovery code</span>
+            <input
+              type="text"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              className="input mt-1"
+              autoComplete="one-time-code"
+              inputMode="text"
+              maxLength={40}
             />
           </label>
           {error && (

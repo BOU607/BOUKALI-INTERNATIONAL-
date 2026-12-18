@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
+import { isCurrentAdministrator } from "@/lib/admin-request-auth";
 import { getOrders, addOrder } from "@/lib/orders-persist";
 import type { Order } from "@/lib/types";
 import {
@@ -26,7 +27,7 @@ export async function GET(req: NextRequest) {
   if (!token) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (token.role !== "admin") {
+  if (!(await isCurrentAdministrator(token))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const orders = await getOrders();

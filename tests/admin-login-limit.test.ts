@@ -249,6 +249,30 @@ describe("administrator login rate limit", () => {
     assert.equal(adminLoginMemoryCountForTests(key), 1);
   });
 
+  it("keeps the reservation when the second factor is rejected", async () => {
+    const key = adminLoginScopes(EMAIL, undefined, env())[0].key;
+    const accepted = await consumeAdminLoginAttempt({
+      submittedEmail: EMAIL,
+      submittedPassword: PASSWORD,
+      env: env(),
+      timingPad: async () => undefined,
+      verify: async () => true,
+      finish: async () => false,
+    });
+    assert.equal(accepted, false);
+    assert.equal(adminLoginMemoryCountForTests(key), 1);
+    const released = await consumeAdminLoginAttempt({
+      submittedEmail: EMAIL,
+      submittedPassword: PASSWORD,
+      env: env(),
+      timingPad: async () => undefined,
+      verify: async () => true,
+      finish: async () => true,
+    });
+    assert.equal(released, true);
+    assert.equal(adminLoginMemoryCountForTests(key), 1);
+  });
+
   it("ignores shortened test settings in production", () => {
     assert.equal(adminLoginWindowMs({
       NODE_ENV: "production",

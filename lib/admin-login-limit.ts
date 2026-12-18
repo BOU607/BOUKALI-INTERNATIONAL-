@@ -301,6 +301,8 @@ export async function consumeAdminLoginAttempt(input: {
   env: Env;
   verify?: (password: unknown, env: Env) => Promise<boolean>;
   timingPad?: (password: unknown) => Promise<void>;
+  /** Runs after the password is accepted and before its reservation is released. */
+  finish?: () => Promise<boolean>;
 }): Promise<boolean> {
   const env = input.env;
   const scopes = adminLoginScopes(input.submittedEmail, input.headers, env);
@@ -345,6 +347,7 @@ export async function consumeAdminLoginAttempt(input: {
     }
     const accepted = await (input.verify ?? verifyAdminPassword)(input.submittedPassword, env);
     if (!accepted) return false;
+    if (input.finish && !(await input.finish())) return false;
     if (!reserved) return true;
     try {
       if (windows.length !== scopes.length || !token) {

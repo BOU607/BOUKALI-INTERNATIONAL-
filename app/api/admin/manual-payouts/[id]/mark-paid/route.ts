@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
+import { isCurrentAdministrator } from "@/lib/admin-request-auth";
 import { prisma } from "@/lib/prisma";
 
 export async function POST(
@@ -11,7 +12,7 @@ export async function POST(
     return NextResponse.json({ error: "Server not configured" }, { status: 503 });
   }
   const token = await getToken({ req, secret }).catch(() => null);
-  if (!token || token.role !== "admin") {
+  if (!(await isCurrentAdministrator(token))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
