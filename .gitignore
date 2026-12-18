@@ -13,6 +13,8 @@ node_modules
 .next-session
 .next-rollback
 .next-payment
+.next-phase7
+.next-phase7-release
 out
 dist
 build

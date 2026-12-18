@@ -45,8 +45,9 @@ export async function POST(req: NextRequest) {
   if (claim === "duplicate") return NextResponse.json({ received: true, duplicate: true, state: "completed" });
   if (claim === "busy") return NextResponse.json({ error: "Event is already being processed", code: "busy", state: "processing" }, { status: 409 });
   try {
+    const lease = { eventId: event.id, token };
     if (event.type === "payment_intent.succeeded") {
-      const order = await ledger.capture(event.orderId, { mode: event.mode });
+      const order = await ledger.capture(event.orderId, { mode: event.mode, lease });
       await ledger.finishEvent(event.id, token, "completed");
       return NextResponse.json({ received: true, payment: order.payment, state: "completed" });
     }
@@ -56,13 +57,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ received: true, payment: order?.payment ?? "pending", ignored: order?.payment === "captured", state: "completed" });
     }
     if (event.type === "charge.dispute.created") {
-      const order = await ledger.openDispute(event.orderId);
+      const order = await ledger.openDispute(event.orderId, { lease });
       await ledger.finishEvent(event.id, token, "completed");
       return NextResponse.json({ received: true, dispute: order.dispute, payment: order.payment, state: "completed" });
     }
     if (event.type === "charge.dispute.closed") {
       const before = await ledger.get(event.orderId);
-      const order = await ledger.closeDispute(event.orderId, event.result === "lost" ? "lost" : "won");
+      const order = await ledger.closeDispute(event.orderId, event.result === "lost" ? "lost" : "won", { lease });
       await ledger.finishEvent(event.id, token, "completed");
       return NextResponse.json({
         received: true,

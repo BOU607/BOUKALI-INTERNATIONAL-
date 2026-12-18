@@ -24,6 +24,7 @@ type Redis = {
   hget(key: string, field: string): Promise<string | null>;
   hgetall(key: string): Promise<Record<string, string>>;
   sadd(key: string, member: string): Promise<number>;
+  srem(key: string, member: string): Promise<number>;
   smembers(key: string): Promise<string[]>;
   rpush(key: string, value: string): Promise<number>;
   lrange(key: string, start: number, stop: number): Promise<string[]>;
@@ -364,6 +365,7 @@ export function createPaymentLedger(redis: Redis, prefix = "p6:") {
       now?: number;
       mode?: StripeMode;
       shippingMinor?: unknown;
+      idempotencyKey?: string;
     }): Promise<LedgerOrder> {
       assertPaymentSimulation();
       if (input.shippingMinor !== undefined && input.shippingMinor !== 0) {
@@ -497,7 +499,7 @@ export function createPaymentLedger(redis: Redis, prefix = "p6:") {
       return order;
     },
 
-    async capture(orderId: string, opts?: { now?: number; mode?: StripeMode }): Promise<LedgerOrder> {
+    async capture(orderId: string, opts?: { now?: number; mode?: StripeMode; lease?: { eventId: string; token: string } }): Promise<LedgerOrder> {
       assertPaymentSimulation();
       return withLock(orderId, async () => {
         const order = await readOrder(orderId);
@@ -845,7 +847,7 @@ export function createPaymentLedger(redis: Redis, prefix = "p6:") {
       });
     },
 
-    async openDispute(orderId: string): Promise<LedgerOrder> {
+    async openDispute(orderId: string, _opts?: { lease?: { eventId: string; token: string } }): Promise<LedgerOrder> {
       assertPaymentSimulation();
       return withLock(orderId, async () => {
         const order = await readOrder(orderId);
@@ -857,7 +859,7 @@ export function createPaymentLedger(redis: Redis, prefix = "p6:") {
       });
     },
 
-    async closeDispute(orderId: string, result: "won" | "lost"): Promise<LedgerOrder> {
+    async closeDispute(orderId: string, result: "won" | "lost", _opts?: { lease?: { eventId: string; token: string } }): Promise<LedgerOrder> {
       assertPaymentSimulation();
       return withLock(orderId, async () => {
         const order = await readOrder(orderId);

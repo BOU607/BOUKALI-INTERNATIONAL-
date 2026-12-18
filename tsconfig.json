@@ -40,7 +40,9 @@
     ".next-totp/types/**/*.ts",
     ".next-session/types/**/*.ts",
     ".next-rollback/types/**/*.ts",
-    ".next-payment/types/**/*.ts"
+    ".next-payment/types/**/*.ts",
+    ".next-phase7/types/**/*.ts",
+    ".next-phase7-release/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

@@ -4,6 +4,9 @@ import { isCurrentAdministrator } from "@/lib/admin-request-auth";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(req: NextRequest) {
+  if (process.env.MIAHA_LEDGER === "postgres") {
+    return NextResponse.json({ error: "Manual payouts cannot bypass the ledger" }, { status: 403 });
+  }
   const secret = process.env.NEXTAUTH_SECRET;
   if (!secret) {
     return NextResponse.json({ error: "Server not configured" }, { status: 503 });

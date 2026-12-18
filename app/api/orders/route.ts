@@ -47,6 +47,11 @@ export async function POST(req: NextRequest) {
   if (err) {
     return NextResponse.json({ error: err.error }, { status: 400 });
   }
+  const submitted = body as Record<string, unknown>;
+  const financial = ["paymentIntentId", "chargeId", "transferId", "refund", "payout", "destination", "amountMinor", "mode", "opKey"];
+  if (financial.some((field) => Object.prototype.hasOwnProperty.call(submitted, field))) {
+    return NextResponse.json({ error: "Shop orders cannot authorize a ledger payment" }, { status: 400 });
+  }
 
   const payload = body as {
     items: unknown[];
